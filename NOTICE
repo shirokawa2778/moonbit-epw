@@ -1,0 +1,41 @@
+moonbit-epw (moonport/epw)
+Copyright 2026 MoonBit EPW Maintainers
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Clean-Room Implementation Notice:
+All MoonBit source code, EnergyPlus Weather (.epw) 8-header/35-column codecs,
+Spencer/NOAA solar-position geometry routines, Magnus-Tetens & ASHRAE
+psychrometric wet-bulb solvers, physical radiation-closure & climate quality
+auditors, HDD/CDD integrators, ASHRAE climatic design-day percentile engines,
+16-sector wind-rose analyzers, ASHRAE 55 adaptive comfort & bioclimatic zone
+evaluators, snapshot diff gates, FIPS 180-4 SHA-256 digester, and offline
+SVG/HTML climate visualizers in this repository are independent clean-room
+implementations written in pure MoonBit with zero C FFI and zero third-party
+runtime dependencies (only `moonbitlang/core`).
+
+Normative Standards & Published Specifications Referenced (Factual Interoperability):
+1. U.S. Department of Energy (DOE) EnergyPlus Auxiliary Programs — EnergyPlus
+   Weather File (EPW) Data Dictionary (8 header records, 35 hourly weather data
+   fields, official missing-value sentinels). Public-domain U.S. federal
+   technical documentation (17 U.S.C. § 105).
+2. Spencer, J. W. (1971), "Fourier Series Representation of the Position of the
+   Sun", Search 2(5):172; NOAA Global Monitoring Laboratory Solar Calculation
+   Equations (declination, equation of time, solar zenith angle).
+3. ASHRAE Handbook — Fundamentals (Psychrometrics, Climatic Design Conditions:
+   0.4%/1.0%/2.0% cooling dry-bulb + MCWB, 99.0%/99.6% heating dry-bulb,
+   heating/cooling degree-days); Alduchov, O. A. & Eskridge, R. E. (1996),
+   "Improved Magnus Form Approximation of Saturation Vapor Pressure",
+   J. Appl. Meteorol. 35(4):601-609.
+4. ANSI/ASHRAE Standard 55-2020: Thermal Environmental Conditions for Human
+   Occupancy (Adaptive Thermal Comfort 80% & 90% acceptability bands:
+   t_comf = 0.31 * t_pma(out) + 17.8 °C).
+5. International Standard Atmosphere (ISA, ISO 2533) barometric pressure-altitude
+   relation.
+6. FIPS PUB 180-4: Secure Hash Standard (SHA-256), National Institute of
+   Standards and Technology (NIST), Public Domain (17 U.S.C. § 105).
+
+Offline Verification Tooling Notice:
+The offline oracle script in `verification/verify_oracle.py` invokes Python 3
+with NumPy and SciPy solely during local/CI validation. Neither Python, NumPy,
+nor SciPy is linked, copied, or redistributed in the MoonBit library package.
