@@ -1,6 +1,6 @@
 # Provenance & Licensing Audit (`SOURCES.md`)
 
-Every file, normative equation, and 8,760-hour climate fixture in `moonbit-epw` (`moonport/epw@0.1.0`) is classified under a strict 3-tier legal provenance model. No proprietary vendor `.epw` files, no copyrighted third-party TMY distributions, no third-party code, and no GPL/LGPL assets are copied or bundled.
+Every file, normative equation, and 8,760-hour climate fixture in `moonbit-epw` (`shirokawa2778/epw@0.1.0`) is classified under a strict 3-tier legal provenance model. No proprietary vendor `.epw` files, no copyrighted third-party TMY distributions, no third-party code, and no GPL/LGPL assets are copied or bundled.
 
 ## 3-Tier Provenance Table
 

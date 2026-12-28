@@ -1,4 +1,4 @@
-# moonbit-epw (`moonport/epw`)
+# moonbit-epw (`shirokawa2778/epw`)
 
 Clean-room pure MoonBit 1.0 (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3+59b6157b9`) full-standard **U.S. DOE EnergyPlus Weather (`.epw`)** 8,760-hour / 8,784-hour climate file codec, physical solar-radiation & psychrometric quality-control auditor, HVAC climatic design-day, enthalpy cooling-load & ASHRAE 55 thermal-comfort analyzer, and offline SVG/HTML climate visualization engine.
 
@@ -7,7 +7,7 @@ Clean-room pure MoonBit 1.0 (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3
 - **3-backend verified parity**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) produce identical FIPS 180-4 SHA-256 digests and `< 1e-12` numerical parity across **7 full-year climates (61,344 hourly 35-column records)** spanning Northern Hemisphere, Southern Hemisphere, Arctic polar day/night, desert, future 2050 warming, and 8,784-hour leap-year datasets.
 - **Independent Python 3 + NumPy/SciPy oracle verified**: `< 2.4e-15` solar closure, `0.00e+00` clearness index $k_t$, `< 2.4e-16` Magnus-Tetens RH, `< 7.2e-15` SciPy `brentq` thermodynamic wet-bulb, `< 9.4e-16` ASHRAE enthalpy cooling load indices, and `< 1.9e-12` HDD/CDD/HDH/CDH.
 
-> **Pre-submission namespace notice**: `moonport/epw@0.1.0` and `https://github.com/moonport/moonbit-epw` are local pre-submission placeholders prior to real GitHub / `mooncakes.io` account binding and live publication (`moon add` will be enabled only after verified live `mooncakes.io` publication).
+> **Publication notice**: Module namespace is bound to `shirokawa2778/epw@0.1.0` (`https://github.com/shirokawa2778/moonbit-epw`); `mooncakes.io` live publication link will be added once verified with HTTP 200.
 
 ---
 
@@ -93,7 +93,7 @@ Build the MoonBit JS CJS bundle once with `moon build --target js --release --de
 
 | # | Subcommand & Exact Invocation | Verified Output on Included Fixtures |
 |---|---|---|
-| 1 | `node tools/epw.cjs inspect examples/temperate_tmy.epw` | Exit `0`; 8 headers, `record_count: 8760`, `Boulder-Ref, CO, USA (WMO 724699)`, SHA-256 `63c2ea394053d5ef...` |
+| 1 | `node tools/epw.cjs inspect examples/temperate_tmy.epw` | Exit `0`; 8 headers, `record_count: 8760`, `Boulder-Ref, CO, USA (WMO 724699)`, SHA-256 `c72e4e852b25558c...` |
 | 2 | `node tools/epw.cjs summary examples/hot_arid_tmy.epw` | Exit `0`; `annual_mean_db_c: 24.20`, `annual_ghi_kwh_m2: 2262.05`, 12 monthly profiles |
 | 3 | `node tools/epw.cjs hdd-cdd --hdd-base 18.0 --cdd-base 18.0 --unit c examples/temperate_tmy.epw` | Exit `0`; `HDD_hr: 3056.95`, `CDD_hr: 684.07`, `HDH: 73366.80`, `CDH: 16417.60`, plus `enthalpy_loads` (`1371 h` enthalpy cooling, `1257 h` sensible, `1473 h` latent, `7389 h` economizer, `15368.61 kJ·h/kg`) |
 | 4 | `node tools/epw.cjs design-days examples/temperate_tmy.epw` | Exit `0`; `0.4%` cooling `33.00 °C` (`MCWB 23.31 °C`), `99.6%` heating `-10.10 °C`, mean diurnal range |

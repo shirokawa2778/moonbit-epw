@@ -243,7 +243,7 @@ fn build_synthetic_climate(
       holidays: [],
     },
     comments_1: comment1,
-    comments_2: "Generated deterministically by moonport/epw clean-room physical climate generator (Apache-2.0)",
+    comments_2: "Generated deterministically by shirokawa2778/epw clean-room physical climate generator (Apache-2.0)",
     data_periods: {
       records_per_hour: 1,
       periods: [

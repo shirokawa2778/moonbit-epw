@@ -4,7 +4,7 @@ TYPICAL/EXTREME PERIODS,2,Summer - Week Nearest Max Temperature For Period,Extre
 GROUND TEMPERATURES,3,0.5,1.3,1800,1080,17.4,16,16.7,19.4,23.5,27.7,31,32.4,31.7,29,24.9,20.7,2,1.3,1800,1080,22.4,20.2,19.1,19.4,20.9,23.4,26,28.2,29.3,29,27.5,25,4,1.3,1800,1080,25,23.7,22.6,21.8,21.7,22.3,23.4,24.7,25.8,26.6,26.7,26.1
 HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0
 COMMENTS 1,Clean-room synthetic hot-arid desert 8760h TMY climate, high CDD and clear-sky DNI
-COMMENTS 2,Generated deterministically by moonport/epw clean-room physical climate generator (Apache-2.0)
+COMMENTS 2,Generated deterministically by shirokawa2778/epw clean-room physical climate generator (Apache-2.0)
 DATA PERIODS,1,1,Data,Monday,1/1,12/31
 2023,1,1,1,60,?9?9?9?9E0?9?9?9?9?9?9?9?9?9?9?9?9?9?9?9*9*9?9*9,9.8,-12.4,19.6,97934,0,1414,273,0,0,0,0,0,0,0,177,3,4,3,16,77777,9,999999999,14,0.085,0,88,0.2,0,1
 2023,1,1,2,60,?9?9?9?9E0?9?9?9?9?9?9?9?9?9?9?9?9?9?9?9*9*9?9*9,9.1,-12.9,19.7,97916,0,1414,269,0,0,0,0,0,0,0,171,2.7,4,3,16,77777,9,999999999,14,0.085,0,88,0.2,0,1

@@ -1,10 +1,10 @@
-name = "moonport/epw"
+name = "shirokawa2778/epw"
 
 version = "0.1.0"
 
 readme = "README.md"
 
-repository = "https://github.com/moonport/moonbit-epw"
+repository = "https://github.com/shirokawa2778/moonbit-epw"
 
 license = "Apache-2.0"
 

@@ -4,7 +4,7 @@ TYPICAL/EXTREME PERIODS,2,Summer - Week Nearest Max Temperature For Period,Extre
 GROUND TEMPERATURES,3,0.5,1.3,1800,1080,6.1,4.4,5.3,8.5,13.2,18.1,21.9,23.6,22.7,19.5,14.8,9.9,2,1.3,1800,1080,11.9,9.3,8.1,8.4,10.2,13,16.1,18.7,19.9,19.6,17.8,15,4,1.3,1800,1080,15,13.5,12.1,11.2,11.1,11.8,13,14.5,15.9,16.8,16.9,16.2
 HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0
 COMMENTS 1,Clean-room synthetic 2050 warming scenario (+2.5 C mean dry-bulb, +3% irradiance) for diff gating
-COMMENTS 2,Generated deterministically by moonport/epw clean-room physical climate generator (Apache-2.0)
+COMMENTS 2,Generated deterministically by shirokawa2778/epw clean-room physical climate generator (Apache-2.0)
 DATA PERIODS,1,1,Data,Monday,1/1,12/31
 2050,1,1,1,60,?9?9?9?9E0?9?9?9?9?9?9?9?9?9?9?9?9?9?9?9*9*9?9*9,-1.9,-13.9,39.4,83576,0,1414,228,0,0,0,0,0,0,0,334,3.7,4,3,16,77777,9,999999999,14,0.085,0,88,0.2,0,1
 2050,1,1,2,60,?9?9?9?9E0?9?9?9?9?9?9?9?9?9?9?9?9?9?9?9*9*9?9*9,-2.6,-14.4,39.9,83558,0,1414,226,0,0,0,0,0,0,0,328,3.4,4,3,16,77777,9,999999999,14,0.085,18,2,0.65,0,1

@@ -1,12 +1,12 @@
-# `moonbit-epw`（`moonport/epw@0.1.0`）项目申报说明
+# `moonbit-epw`（`shirokawa2778/epw@0.1.0`）项目申报说明
 
 ---
 
 ## 1. 项目名称
 
-**`moonbit-epw`（`moonport/epw@0.1.0`）——纯 MoonBit 1.0 美国能源部 EnergyPlus Weather（`.epw`）全标准 8,760 小时气象文件编解码器、太阳辐射闭合与湿空气物性质量审计器、暖通空调（HVAC）设计日与热舒适分析引擎及离线气候可视化库**
+**`moonbit-epw`（`shirokawa2778/epw@0.1.0`）——纯 MoonBit 1.0 美国能源部 EnergyPlus Weather（`.epw`）全标准 8,760 小时气象文件编解码器、太阳辐射闭合与湿空气物性质量审计器、暖通空调（HVAC）设计日与热舒适分析引擎及离线气候可视化库**
 
-> 注：当前 `moonport/epw@0.1.0` 与仓库地址 `https://github.com/moonport/moonbit-epw` 为本地预提交占位标识，正式提交前将绑定实名 GitHub / `mooncakes.io` 账号并完成在线发布。
+> 注：本项目已绑定实名 GitHub 仓库 `https://github.com/shirokawa2778/moonbit-epw` 与模块名 `shirokawa2778/epw@0.1.0`，待完成 `mooncakes.io` 在线发布并验证 HTTP 200 后更新上线链接。
 
 ---
 
@@ -78,7 +78,7 @@
   node tools/epw.cjs audit examples/defective_audit.epw     # 退出码 3（质检拦截）
   ```
 - **可复现数值输出**：
-  - `examples/temperate_tmy.epw` 返回退出码 `0`：`certified = true`，白天辐射闭合 RMSE `0.0289 Wh/m²`，最大晴空指数 `max_clearness_index_kt = 0.7427`（`clearness_index_violations = 0`），Magnus-Tetens RH RMSE `0.0290%`，摄氏/华氏单位不变性误差 `4.46e-16`，规范 SHA-256 `63c2ea394053d5ef93078a84971f301820195ab1cab7437533e1d94fdbe00262`。
+  - `examples/temperate_tmy.epw` 返回退出码 `0`：`certified = true`，白天辐射闭合 RMSE `0.0289 Wh/m²`，最大晴空指数 `max_clearness_index_kt = 0.7427`（`clearness_index_violations = 0`），Magnus-Tetens RH RMSE `0.0290%`，摄氏/华氏单位不变性误差 `4.46e-16`，规范 SHA-256 `c72e4e852b25558c627ced26d0c78fa4f89c63913c7bd1e2bcf74b1c24ba1300`。
   - `examples/defective_audit.epw` 返回退出码 `3`：`certified = false`，检出全部 6 项物理与覆盖违规（白天最大辐射闭合误差 `> 200 Wh/m²`、夜间正辐射、露点高于干球、Magnus RH 异常、风向 `425°` 越界及 500 小时缺失段 `5.71% > 5.0%`）；且负向防篡改测试证明即使人为保持辐射闭合精确成立、仅将 $GHI$ 放大至 $1.45 \cdot ETR_h$，仍会被 `k_t > 1.2` 规则独立拦截。
 
 ### 场景 3：气候变化韧性评估与 TMY vs 2050 情景自动化差分门禁
@@ -147,6 +147,6 @@
 
 ## 8. GitHub 仓库、Mooncakes 包与提交记录
 
-- **仓库地址（预提交占位）**：`https://github.com/moonport/moonbit-epw`（正式提交前将替换为实名可公开克隆的 GitHub 仓库 URL 并完成推送）。
-- **Mooncakes 包状态**：当前 `moon.mod` 中模块名为本地预提交占位 `moonport/epw@0.1.0`，**尚未**发布至 `mooncakes.io`；待绑定实名账号并执行 `moon publish` 实发验证 HTTP 200 后，方可支持 `moon add <owner>/epw@0.1.0`。
+- **仓库地址**：`https://github.com/shirokawa2778/moonbit-epw`（公开可匿名克隆）。
+- **Mooncakes 包状态**：当前 `moon.mod` 中模块名已绑定为 `shirokawa2778/epw@0.1.0`，**尚未**完成 `mooncakes.io` 线上发布；待执行 `moon publish` 实发验证 HTTP 200 后回填线上包地址与绿灯 CI Run ID。
 - **提交记录与 CI 覆盖**：仓库在 `main` 分支保留 **11 个分阶段可追溯 Git 提交**（覆盖规范底座、编解码器、太阳/湿空气物理与审计、离线可视化、CJS/CLI/示例、41 项初版测试、11 步 CI 与 SciPy 对照、初版文档、金标准多编码/$k_t$/焓负荷/极地/南半球 59 项测试升级与最终文档同步）；`.github/workflows/ci.yml` 全量执行 `moonc >= 1.0.0-rc1` 下限校验、`moon fmt --check`、`moon info --target wasm-gc` 接口冻结比对、`moon check --target all --deny-warn`、三后端 59 项测试与 Release 构建、7 气候 61,344 条记录三后端性能基准、9 变异体包归档校验、33 项 CLI 子进程契约、三后端独立外部消费包验证及 Python/NumPy/SciPy 独立物理对照。
