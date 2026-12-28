@@ -9,7 +9,8 @@ fn main {
       let summary = @epw.compute_solar_summary(doc)
       let dd_c = @epw.compute_hdd_cdd(doc, hdd_base_c=18.0, cdd_base_c=18.0, unit=@epw.TempUnit::Celsius)
       let dd_f = @epw.compute_hdd_cdd(doc, hdd_base_c=18.0, cdd_base_c=18.0, unit=@epw.TempUnit::Fahrenheit)
-      let unit_drift = (@epw.delta_f_to_c(dd_f.annual_hdd_hourly) - dd_c.annual_hdd_hourly).abs()
+      let unit_drift = (@epw.delta_f_to_c(dd_f.annual_hdd_hourly) - dd_c.annual_hdd_hourly).abs() /
+        dd_c.annual_hdd_hourly
       let comfort = @epw.compute_thermal_comfort(doc)
       let cert = @epw.audit_epw(doc)
       let defect_cert = @epw.audit_epw(@epw.fixture_defective_audit())
