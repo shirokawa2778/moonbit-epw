@@ -3,17 +3,19 @@
 
 Cross-checks the compiled MoonBit engine (JS CLI + 3-backend Release cmd/audit_suite) against
 independent Python + NumPy + SciPy (`scipy.optimize.brentq`) implementations of:
-1. Full 8,760-hour DOE EnergyPlus Weather (.epw) 8-header / 35-column parsing & round-trip
-2. Spencer (1971) / NOAA solar zenith angle and daytime solar closure RMSE (< 1e-11)
+1. Full 8,760h & 8,784h DOE EnergyPlus Weather (.epw) 8-header / 35-column parsing & round-trip
+2. Spencer (1971) / NOAA solar zenith angle, extraterrestrial irradiance, solar closure RMSE,
+   and daytime clearness index k_t = GHI / ETR_h (< 1e-12), incl. Southern Hemisphere & Arctic polar day/night
 3. Alduchov-Eskridge Magnus-Tetens RH & ASHRAE thermodynamic wet-bulb via scipy.optimize.brentq (< 1e-10)
-4. Hourly & Daily-Mean HDD/CDD in Celsius and Fahrenheit (unit invariance < 1e-12)
-5. ASHRAE 0.4%/1.0%/2.0% cooling dry-bulb + MCWB & 99.0%/99.6% heating via numpy.quantile (< 1e-10)
-6. Monthly & annual GHI/DNI/DHI irradiation and peak sun hours (< 1e-11)
-7. 16-sector compass Wind Rose counts, calm %, frequencies, and mean speeds (< 1e-11)
-8. ASHRAE 55-2020 adaptive thermal comfort 80%/90% hours & 6-zone bioclimatic partition (exact)
-9. Climate snapshot diff gate (baseline vs future 2050) & defective fixture fail-closed rejection
-10. Cross-backend 3-way parity (js vs wasm-gc vs native) on cmd/audit_suite
-11. Verbatim OSI Apache-2.0 LICENSE SHA-256 exact match
+4. Hourly & Daily-Mean HDD/CDD + HDH/CDH in Celsius and Fahrenheit (unit invariance < 1e-12)
+5. ASHRAE enthalpy-based sensible/latent cooling load hours & energy indices (< 1e-11)
+6. ASHRAE 0.4%/1.0%/2.0% cooling dry-bulb + MCWB & 99.0%/99.6% heating via numpy.quantile (< 1e-10)
+7. Monthly & annual GHI/DNI/DHI irradiation and peak sun hours (< 1e-11)
+8. 16-sector compass Wind Rose counts, calm %, frequencies, and mean speeds (< 1e-11)
+9. ASHRAE 55-2020 adaptive thermal comfort 80%/90% hours & 6-zone bioclimatic partition (exact)
+10. Climate snapshot diff gate (baseline vs future 2050) & defective fixture fail-closed rejection
+11. Cross-backend 3-way parity (js vs wasm-gc vs native) on 7 full-year climates (61,344 hourly records)
+12. Verbatim OSI Apache-2.0 LICENSE SHA-256 exact match
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import json
 import math
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -34,29 +37,40 @@ EX = ROOT / "examples"
 OFFICIAL_APACHE_2_0_SHA256 = (
     "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
 )
-COMPASS = [
-    "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
-    "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW",
-]
+SOLAR_CONSTANT = 1366.1
 
 
-def run_cli_json(args: list[str], expected_rc: int = 0) -> dict:
+def run_cli_json(args: list[str], expected_rc: int = 0, stdin_bytes: bytes | None = None) -> dict:
     proc = subprocess.run(
         ["node", str(CLI), *args],
         cwd=str(ROOT),
+        input=stdin_bytes,
+        capture_output=True,
+    )
+    stdout = proc.stdout.decode("utf-8", errors="replace")
+    stderr = proc.stderr.decode("utf-8", errors="replace")
+    assert proc.returncode == expected_rc, (
+        f"CLI {args} exited {proc.returncode} (expected {expected_rc}):\n"
+        f"STDOUT:\n{stdout}\nSTDERR:\n{stderr}"
+    )
+    return json.loads(stdout)
+
+
+def export_fixture_text(name: str) -> str:
+    js_bundle = ROOT / "_build" / "js" / "release" / "build" / "js" / "js.js"
+    proc = subprocess.run(
+        ["node", "-e", f"const c = require({json.dumps(str(js_bundle))}); process.stdout.write(c.export_fixture_text({json.dumps(name)}));"],
+        cwd=str(ROOT),
+        check=True,
         capture_output=True,
         text=True,
         encoding="utf-8",
     )
-    assert proc.returncode == expected_rc, (
-        f"CLI {args} exited {proc.returncode} (expected {expected_rc}):\n"
-        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
-    )
-    return json.loads(proc.stdout)
+    return proc.stdout
 
 
-def parse_epw_py(path: Path) -> dict:
-    lines = path.read_text(encoding="utf-8").splitlines()
+def parse_epw_text_py(text: str) -> dict:
+    lines = text.splitlines()
     loc = lines[0].split(",")
     hdst = lines[4].split(",")
     dp_hdr = lines[7].split(",")
@@ -116,7 +130,7 @@ def wet_bulb_scipy(db: float, dp: float, p: float) -> float:
     return float(brentq(residual, dp_eff, db, xtol=1e-14, rtol=1e-14))
 
 
-def solar_cos_zenith_np(data: dict) -> np.ndarray:
+def solar_geometry_np(data: dict) -> tuple[np.ndarray, np.ndarray]:
     m = data["meta"]
     offsets = np.array(
         [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335]
@@ -147,34 +161,58 @@ def solar_cos_zenith_np(data: dict) -> np.ndarray:
     tst = local_hr * 60.0 + eot + 4.0 * m["lon"] - 60.0 * m["tz"]
     ha_rad = np.deg2rad(tst / 4.0 - 180.0)
     lat_rad = math.radians(m["lat"])
-    cos_z = np.sin(lat_rad) * np.sin(decl) + np.cos(lat_rad) * np.cos(decl) * np.cos(ha_rad)
-    return np.clip(cos_z, -1.0, 1.0)
+    cos_z = np.clip(
+        np.sin(lat_rad) * np.sin(decl) + np.cos(lat_rad) * np.cos(decl) * np.cos(ha_rad),
+        -1.0,
+        1.0,
+    )
+    e0 = (
+        1.000110
+        + 0.034221 * np.cos(gamma)
+        + 0.001280 * np.sin(gamma)
+        + 0.000719 * np.cos(2.0 * gamma)
+        + 0.000077 * np.sin(2.0 * gamma)
+    )
+    etr_h = np.where(cos_z > 0.0, SOLAR_CONSTANT * e0 * cos_z, 0.0)
+    return cos_z, etr_h
 
 
-def verify_fixture(name: str) -> dict[str, float]:
-    path = EX / f"{name}.epw"
-    py = parse_epw_py(path)
-    cos_z = solar_cos_zenith_np(py)
+def verify_epw_path(name: str, path: Path) -> dict[str, float]:
+    raw_bytes = path.read_bytes()
+    py = parse_epw_text_py(raw_bytes.decode("utf-8"))
+    cos_z, etr_h = solar_geometry_np(py)
 
-    # 1. Solar closure RMSE & Magnus-Tetens RH RMSE vs MoonBit audit
+    # 1. Solar closure RMSE, clearness index k_t, & Magnus-Tetens RH RMSE vs MoonBit audit
     day_mask = cos_z > 0.087
     closure_err = np.abs(py["ghi"][day_mask] - (py["dhi"][day_mask] + py["dni"][day_mask] * cos_z[day_mask]))
     py_closure_rmse = float(np.sqrt(np.mean(closure_err**2)))
     py_closure_max = float(np.max(closure_err))
+    py_kt = np.where(etr_h[day_mask] > 1e-9, py["ghi"][day_mask] / etr_h[day_mask], 0.0)
+    py_max_kt = float(np.max(py_kt))
     py_rh_rmse = float(np.sqrt(np.mean((py["rh"] - rh_magnus(py["db"], py["dp"])) ** 2)))
 
     aud = run_cli_json(["audit", str(path)])["audit"]
     assert aud["certified"] is True
     assert aud["daytime_solar_hours"] == int(np.sum(day_mask))
+    assert aud["clearness_index_violations"] == 0
     err_closure = abs(aud["solar_closure_rmse_wh_m2"] - py_closure_rmse)
     err_closure_max = abs(aud["solar_closure_max_err_wh_m2"] - py_closure_max)
+    err_kt = abs(aud["max_clearness_index_kt"] - py_max_kt)
     err_rh = abs(aud["rh_magnus_rmse_pct"] - py_rh_rmse)
     assert err_closure < 1e-11, f"{name} closure rmse drift {err_closure}"
     assert err_closure_max < 1e-11, f"{name} closure max drift {err_closure_max}"
+    assert err_kt < 1e-12, f"{name} clearness index k_t drift {err_kt}"
     assert err_rh < 1e-11, f"{name} rh rmse drift {err_rh}"
 
+    # Verify Arctic polar day/night physics explicitly for Tromso (+69.65 N)
+    if name == "arctic_polar_tmy":
+        jun21 = (py["month"] == 6) & (py["day"] == 21)
+        dec21 = (py["month"] == 12) & (py["day"] == 21)
+        assert int(np.sum(cos_z[jun21] > 0.0)) == 24, "Expected 24h polar day on June 21"
+        assert int(np.sum(cos_z[dec21] > 0.0)) == 0, "Expected 24h polar night on Dec 21"
+
     # Verify canonical SHA-256 against Python hashlib
-    py_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    py_sha = hashlib.sha256(raw_bytes).hexdigest()
     assert aud["canonical_sha256_hex"] == py_sha, f"{name} SHA-256 mismatch"
 
     # 2. Summary (GHI/DNI/DHI & mean temp)
@@ -189,9 +227,11 @@ def verify_fixture(name: str) -> dict[str, float]:
     assert abs(summ["annual_dhi_kwh_m2"] - py_dhi_kwh) < 1e-11
     assert abs(summ["annual_mean_db_c"] - py_mean_db) < 1e-12
 
-    # 3. HDD / CDD (hourly & daily-mean, C & F)
+    # 3. HDD / CDD / HDH / CDH (hourly & daily-mean, C & F) + Enthalpy-based sensible/latent cooling hours
     py_hdd_hr = float(np.sum(np.maximum(0.0, 18.0 - py["db"])) / 24.0)
     py_cdd_hr = float(np.sum(np.maximum(0.0, py["db"] - 18.0)) / 24.0)
+    py_hdh = float(np.sum(np.maximum(0.0, 18.0 - py["db"])))
+    py_cdh = float(np.sum(np.maximum(0.0, py["db"] - 18.0)))
     py_hdd_day = 0.0
     py_cdd_day = 0.0
     for m_i in range(1, 13):
@@ -202,16 +242,43 @@ def verify_fixture(name: str) -> dict[str, float]:
                 py_hdd_day += max(0.0, 18.0 - tmean)
                 py_cdd_day += max(0.0, tmean - 18.0)
 
-    dd_c = run_cli_json(["hdd-cdd", "--hdd-base", "18.0", "--cdd-base", "18.0", "--unit", "c", str(path)])["degree_days"]
+    # Independent ASHRAE enthalpy & sensible/latent cooling load hours
+    dp_eff = np.minimum(py["dp"], py["db"])
+    pv = sat_vp(dp_eff)
+    w = 0.621945 * pv / (py["press"] - pv)
+    h = 1.006 * py["db"] + w * (2501.0 + 1.86 * py["db"])
+    py_enth_hrs = float(np.sum(h > 48.0))
+    py_sens_hrs = float(np.sum(py["db"] > 24.0))
+    py_lat_hrs = float(np.sum(w > 0.0093))
+    py_sim_hrs = float(np.sum((py["db"] > 24.0) & (w > 0.0093)))
+    py_enth_idx = float(np.sum(np.maximum(0.0, h - 48.0)))
+    py_sens_idx = float(np.sum(1.006 * np.maximum(0.0, py["db"] - 24.0)))
+    py_lat_idx = float(np.sum(2501.0 * np.maximum(0.0, w - 0.0093)))
+
+    resp_c = run_cli_json(["hdd-cdd", "--hdd-base", "18.0", "--cdd-base", "18.0", "--unit", "c", str(path)])
+    dd_c = resp_c["degree_days"]
+    enth = resp_c["enthalpy_loads"]
     dd_f = run_cli_json(["hdd-cdd", "--hdd-base", "18.0", "--cdd-base", "18.0", "--unit", "f", str(path)])["degree_days"]
     err_hdd = abs(dd_c["annual_hdd_hourly"] - py_hdd_hr)
     err_cdd = abs(dd_c["annual_cdd_hourly"] - py_cdd_hr)
-    assert err_hdd < 1e-11
-    assert err_cdd < 1e-11
+    err_hdh = abs(dd_c["annual_hdh"] - py_hdh) / max(1.0, py_hdh)
+    err_cdh = abs(dd_c["annual_cdh"] - py_cdh) / max(1.0, py_cdh)
+    assert err_hdd < 1e-11 and err_cdd < 1e-11
+    assert err_hdh < 1e-12 and err_cdh < 1e-12
     assert abs(dd_c["annual_hdd_daily_mean"] - py_hdd_day) < 1e-11
     assert abs(dd_c["annual_cdd_daily_mean"] - py_cdd_day) < 1e-11
     assert abs(dd_f["annual_hdd_hourly"] / 1.8 - py_hdd_hr) / max(1.0, py_hdd_hr) < 1e-12
     assert abs(dd_f["annual_cdd_hourly"] / 1.8 - py_cdd_hr) / max(1.0, py_cdd_hr) < 1e-12
+    assert abs(enth["enthalpy_cooling_hours"] - py_enth_hrs) < 1e-12
+    assert abs(enth["sensible_cooling_hours"] - py_sens_hrs) < 1e-12
+    assert abs(enth["latent_cooling_hours"] - py_lat_hrs) < 1e-12
+    assert abs(enth["simultaneous_sensible_latent_hours"] - py_sim_hrs) < 1e-12
+    err_enth = max(
+        abs(enth["cooling_enthalpy_kj_hr_kg"] - py_enth_idx) / max(1.0, py_enth_idx),
+        abs(enth["sensible_cooling_kj_hr_kg"] - py_sens_idx) / max(1.0, py_sens_idx),
+        abs(enth["latent_cooling_kj_hr_kg"] - py_lat_idx) / max(1.0, py_lat_idx),
+    )
+    assert err_enth < 1e-11, f"{name} enthalpy index rel drift {err_enth}"
 
     # 4. ASHRAE Design Days (numpy.quantile + scipy.optimize.brentq wet-bulb!)
     des = run_cli_json(["design-days", str(path)])["design_days"]
@@ -263,9 +330,11 @@ def verify_fixture(name: str) -> dict[str, float]:
 
     return {
         "closure_err": max(err_closure, err_closure_max),
+        "kt_err": err_kt,
         "rh_err": err_rh,
         "ghi_err": err_ghi,
         "dd_err": max(err_hdd, err_cdd),
+        "enth_err": err_enth,
         "mcwb_err": err_mcwb,
     }
 
@@ -288,16 +357,33 @@ def verify_three_backend_parity() -> None:
     for t in ("js", "wasm-gc", "native"):
         proc = subprocess.run(cmd_for(t), cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8")
         rows = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
-        assert len(rows) == 5
+        assert len(rows) == 7
         outputs[t] = rows
 
-    for i in range(5):
+    for i in range(7):
         ref = outputs["js"][i]
         for t in ("wasm-gc", "native"):
             cur = outputs[t][i]
             for k in ("fixture", "station", "records", "certified", "prevailing_wind", "adaptive_80_hours", "sha256"):
                 assert cur[k] == ref[k], f"Backend {t} mismatch on {ref['fixture']}.{k}: {cur[k]} != {ref[k]}"
-            for fk in ("closure_rmse", "rh_rmse", "unit_inv_err", "mean_db_c", "annual_ghi_kwh_m2", "hdd_hourly", "cdd_hourly", "cooling_04_db_c", "cooling_04_mcwb_c", "heating_996_db_c"):
+            for fk in (
+                "closure_rmse",
+                "max_kt",
+                "rh_rmse",
+                "unit_inv_err",
+                "mean_db_c",
+                "annual_ghi_kwh_m2",
+                "hdd_hourly",
+                "cdd_hourly",
+                "hdh",
+                "cdh",
+                "enthalpy_cooling_hours",
+                "sensible_cooling_hours",
+                "latent_cooling_hours",
+                "cooling_04_db_c",
+                "cooling_04_mcwb_c",
+                "heating_996_db_c",
+            ):
                 assert abs(cur[fk] - ref[fk]) < 1e-12, f"Backend {t} float mismatch on {ref['fixture']}.{fk}"
 
 
@@ -307,41 +393,61 @@ def main() -> int:
     assert lic_sha == OFFICIAL_APACHE_2_0_SHA256, f"LICENSE SHA-256 mismatch: {lic_sha}"
     print(f"PASS OSI Apache-2.0 LICENSE SHA-256 exact: {lic_sha}")
 
-    # 2. Verify all 4 healthy 8,760h EPW fixtures independently against Python/NumPy/SciPy
-    max_errs = {"closure_err": 0.0, "rh_err": 0.0, "ghi_err": 0.0, "dd_err": 0.0, "mcwb_err": 0.0}
+    # 2. Verify 4 materialized 8,760h EPW fixtures + Southern Hemisphere, Arctic polar & 8,784h leap fixtures
+    max_errs = {
+        "closure_err": 0.0,
+        "kt_err": 0.0,
+        "rh_err": 0.0,
+        "ghi_err": 0.0,
+        "dd_err": 0.0,
+        "enth_err": 0.0,
+        "mcwb_err": 0.0,
+    }
     for name in ("temperate_tmy", "hot_arid_tmy", "cold_subarctic_tmy", "temperate_future_2050"):
-        errs = verify_fixture(name)
+        errs = verify_epw_path(name, EX / f"{name}.epw")
         for k, v in errs.items():
             max_errs[k] = max(max_errs[k], v)
         print(
-            f"PASS Oracle [{name:21s}] | closure_err={errs['closure_err']:.2e} "
-            f"| rh_err={errs['rh_err']:.2e} | mcwb_err={errs['mcwb_err']:.2e} | dd_err={errs['dd_err']:.2e}"
+            f"PASS Oracle [{name:22s}] | closure={errs['closure_err']:.2e} | kt={errs['kt_err']:.2e} "
+            f"| rh={errs['rh_err']:.2e} | mcwb={errs['mcwb_err']:.2e} | enth={errs['enth_err']:.2e}"
         )
+
+    with tempfile.TemporaryDirectory(prefix="epw-oracle-") as td:
+        for name in ("southern_temperate_tmy", "arctic_polar_tmy", "temperate_leap_8784"):
+            p = Path(td) / f"{name}.epw"
+            p.write_text(export_fixture_text(name), encoding="utf-8", newline="\n")
+            errs = verify_epw_path(name, p)
+            for k, v in errs.items():
+                max_errs[k] = max(max_errs[k], v)
+            print(
+                f"PASS Oracle [{name:22s}] | closure={errs['closure_err']:.2e} | kt={errs['kt_err']:.2e} "
+                f"| rh={errs['rh_err']:.2e} | mcwb={errs['mcwb_err']:.2e} | enth={errs['enth_err']:.2e}"
+            )
 
     # 3. Verify defective fixture fails closed with exit code 3
     bad = run_cli_json(["audit", str(EX / "defective_audit.epw")], expected_rc=3)["audit"]
     assert bad["certified"] is False and bad["nighttime_rad_violations"] >= 1 and bad["dew_point_exceeds_dry_bulb_count"] >= 1
-    print(f"PASS Oracle [defective_audit      ] | fail-closed rejected with exit=3 ({len(bad['issues'])} QC violations)")
+    print(f"PASS Oracle [defective_audit       ] | fail-closed rejected with exit=3 ({len(bad['issues'])} QC violations)")
 
     # 4. Verify baseline vs future 2050 diff gate against independent NumPy deltas
-    d_py_base = parse_epw_py(EX / "temperate_tmy.epw")
-    d_py_fut = parse_epw_py(EX / "temperate_future_2050.epw")
+    d_py_base = parse_epw_text_py((EX / "temperate_tmy.epw").read_text(encoding="utf-8"))
+    d_py_fut = parse_epw_text_py((EX / "temperate_future_2050.epw").read_text(encoding="utf-8"))
     diff_res = run_cli_json(
         ["diff", "--max-temp-delta", "0.5", str(EX / "temperate_tmy.epw"), str(EX / "temperate_future_2050.epw")],
         expected_rc=3,
     )["diff"]
     py_mean_delta = float(np.mean(d_py_fut["db"]) - np.mean(d_py_base["db"]))
     assert abs(diff_res["mean_temp_delta_c"] - py_mean_delta) < 1e-12
-    print(f"PASS Oracle [snapshot diff gate   ] | mean_temp_delta={diff_res['mean_temp_delta_c']:+.4f} C (drift < 1e-12)")
+    print(f"PASS Oracle [snapshot diff gate    ] | mean_temp_delta={diff_res['mean_temp_delta_c']:+.4f} C (drift < 1e-12)")
 
-    # 5. Verify 3-backend cross-parity (JS vs Wasm-GC vs Native)
+    # 5. Verify 3-backend cross-parity (JS vs Wasm-GC vs Native) across all 7 full-year climates (61,344 hrs)
     verify_three_backend_parity()
-    print("PASS Oracle [3-backend parity     ] | js == wasm-gc == native (exact SHA-256 & < 1e-12 float parity on 43,824 hourly records)")
+    print("PASS Oracle [3-backend parity      ] | js == wasm-gc == native (exact SHA-256 & < 1e-12 float parity on 61,344 hourly records)")
 
     print(
         "ALL ORACLE CHECKS PASSED | Max errors vs Python/NumPy/SciPy: "
-        f"closure={max_errs['closure_err']:.2e}, rh={max_errs['rh_err']:.2e}, "
-        f"ghi={max_errs['ghi_err']:.2e}, dd={max_errs['dd_err']:.2e}, mcwb={max_errs['mcwb_err']:.2e}"
+        f"closure={max_errs['closure_err']:.2e}, kt={max_errs['kt_err']:.2e}, rh={max_errs['rh_err']:.2e}, "
+        f"ghi={max_errs['ghi_err']:.2e}, dd={max_errs['dd_err']:.2e}, enth={max_errs['enth_err']:.2e}, mcwb={max_errs['mcwb_err']:.2e}"
     )
     return 0
 

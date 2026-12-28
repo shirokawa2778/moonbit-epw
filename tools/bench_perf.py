@@ -34,14 +34,15 @@ def artifact_cmd(target: str) -> list[str]:
 def main() -> int:
     print(
         "Release end-to-end benchmark: cmd/audit_suite "
-        "(5 full-year EPW climates = 43,824 hourly 35-col records: serialize + parse + solar closure "
-        "+ psychrometric wet-bulb + HDD/CDD + ASHRAE design days + 16-sector wind rose + ASHRAE 55 comfort + SHA-256, median of 5 runs)"
+        "(7 full-year EPW climates incl. Southern Hemisphere, Arctic polar & 8,784h leap = 61,344 hourly 35-col records: "
+        "serialize + parse + solar closure & k_t QC + psychrometric wet-bulb + HDD/CDD/HDH/CDH + enthalpy loads "
+        "+ ASHRAE design days + 16-sector wind rose + ASHRAE 55 comfort + SHA-256, median of 5 runs)"
     )
     for target in ("js", "wasm-gc", "native"):
         cmd = artifact_cmd(target)
         warm = subprocess.run(cmd, cwd=str(ROOT), check=True, capture_output=True, text=True, encoding="utf-8")
         rows = [json.loads(ln) for ln in warm.stdout.splitlines() if ln.strip().startswith("{")]
-        assert len(rows) == 5 and all(r["certified"] is True for r in rows), (
+        assert len(rows) == 7 and all(r["certified"] is True for r in rows), (
             f"Unexpected audit_suite output on {target}: {len(rows)} rows"
         )
         times_ms = []
@@ -51,7 +52,7 @@ def main() -> int:
             times_ms.append((time.perf_counter() - t0) * 1000.0)
         med = statistics.median(times_ms)
         mn = min(times_ms)
-        per_file = med / 5.0
+        per_file = med / 7.0
         print(f"  {target:7s}: median = {med:7.2f} ms (min = {mn:7.2f} ms, ~{per_file:6.2f} ms / 8760h EPW)")
     return 0
 

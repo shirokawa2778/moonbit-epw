@@ -1155,3 +1155,223 @@ pub fn parse_epw(raw : String) -> Result[EpwDocument, EpwError] {
     records,
   })
 }
+
+///|
+fn decode_strict_utf8_bytes(
+  data : Bytes,
+  start : Int32,
+) -> Result[String, EpwError] {
+  let n = data.length()
+  let sb = StringBuilder(capacity=if n > start { n - start } else { 0 })
+  let mut i = start
+  while i < n {
+    let b0 = data[i].to_int()
+    if b0 == 0 {
+      return Err(
+        InvalidEncoding(
+          "Embedded NUL byte (0x00) at byte offset " + i.to_string(),
+        ),
+      )
+    } else if b0 < 0x80 {
+      sb.write_char(b0.unsafe_to_char())
+      i = i + 1
+    } else if b0 >= 0xC2 && b0 <= 0xDF {
+      if i + 1 >= n {
+        return Err(
+          InvalidEncoding(
+            "Truncated 2-byte UTF-8 sequence at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      let b1 = data[i + 1].to_int()
+      if (b1 & 0xC0) != 0x80 {
+        return Err(
+          InvalidEncoding(
+            "Invalid UTF-8 continuation byte at byte offset " +
+            (i + 1).to_string(),
+          ),
+        )
+      }
+      let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 2
+    } else if b0 >= 0xE0 && b0 <= 0xEF {
+      if i + 2 >= n {
+        return Err(
+          InvalidEncoding(
+            "Truncated 3-byte UTF-8 sequence at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      let b1 = data[i + 1].to_int()
+      let b2 = data[i + 2].to_int()
+      if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
+        return Err(
+          InvalidEncoding(
+            "Invalid 3-byte UTF-8 continuation at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      if b0 == 0xE0 && b1 < 0xA0 {
+        return Err(
+          InvalidEncoding(
+            "Overlong 3-byte UTF-8 sequence at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      if b0 == 0xED && b1 >= 0xA0 {
+        return Err(
+          InvalidEncoding(
+            "UTF-16 surrogate code point encoded in UTF-8 at byte offset " +
+            i.to_string(),
+          ),
+        )
+      }
+      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 3
+    } else if b0 >= 0xF0 && b0 <= 0xF4 {
+      if i + 3 >= n {
+        return Err(
+          InvalidEncoding(
+            "Truncated 4-byte UTF-8 sequence at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      let b1 = data[i + 1].to_int()
+      let b2 = data[i + 2].to_int()
+      let b3 = data[i + 3].to_int()
+      if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
+        return Err(
+          InvalidEncoding(
+            "Invalid 4-byte UTF-8 continuation at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      if b0 == 0xF0 && b1 < 0x90 {
+        return Err(
+          InvalidEncoding(
+            "Overlong 4-byte UTF-8 sequence at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      if b0 == 0xF4 && b1 > 0x8F {
+        return Err(
+          InvalidEncoding(
+            "Code point exceeds U+10FFFF at byte offset " + i.to_string(),
+          ),
+        )
+      }
+      let cp = ((b0 & 0x07) << 18) |
+        ((b1 & 0x3F) << 12) |
+        ((b2 & 0x3F) << 6) |
+        (b3 & 0x3F)
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 4
+    } else {
+      return Err(
+        InvalidEncoding(
+          "Invalid UTF-8 lead byte at byte offset " + i.to_string(),
+        ),
+      )
+    }
+  }
+  Ok(sb.to_string())
+}
+
+///|
+fn decode_strict_utf16_bytes(
+  data : Bytes,
+  little_endian : Bool,
+) -> Result[String, EpwError] {
+  let n = data.length()
+  if (n - 2) % 2 != 0 {
+    return Err(
+      InvalidEncoding(
+        "Odd byte length (" + n.to_string() + ") for UTF-16 byte stream",
+      ),
+    )
+  }
+  let sb = StringBuilder(capacity=(n - 2) / 2)
+  let mut i = 2
+  while i < n {
+    let b0 = data[i].to_int()
+    let b1 = data[i + 1].to_int()
+    let u1 = if little_endian { (b1 << 8) | b0 } else { (b0 << 8) | b1 }
+    if u1 == 0 {
+      return Err(
+        InvalidEncoding(
+          "Embedded NUL code unit in UTF-16 stream at byte offset " +
+          i.to_string(),
+        ),
+      )
+    } else if u1 >= 0xD800 && u1 <= 0xDBFF {
+      if i + 3 >= n {
+        return Err(
+          InvalidEncoding(
+            "Unpaired trailing high surrogate in UTF-16 stream at byte offset " +
+            i.to_string(),
+          ),
+        )
+      }
+      let c0 = data[i + 2].to_int()
+      let c1 = data[i + 3].to_int()
+      let u2 = if little_endian { (c1 << 8) | c0 } else { (c0 << 8) | c1 }
+      if u2 < 0xDC00 || u2 > 0xDFFF {
+        return Err(
+          InvalidEncoding(
+            "Unpaired high surrogate in UTF-16 stream at byte offset " +
+            i.to_string(),
+          ),
+        )
+      }
+      let cp = 0x10000 + (((u1 - 0xD800) << 10) | (u2 - 0xDC00))
+      sb.write_char(cp.unsafe_to_char())
+      i = i + 4
+    } else if u1 >= 0xDC00 && u1 <= 0xDFFF {
+      return Err(
+        InvalidEncoding(
+          "Unpaired low surrogate in UTF-16 stream at byte offset " +
+          i.to_string(),
+        ),
+      )
+    } else {
+      sb.write_char(u1.unsafe_to_char())
+      i = i + 2
+    }
+  }
+  Ok(sb.to_string())
+}
+
+///|
+/// Decode raw `.epw` file bytes handling UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM
+/// strictly (fail-closed on invalid UTF-8 sequences, odd UTF-16 length, unpaired surrogates, or NUL bytes).
+pub fn decode_epw_bytes(data : Bytes) -> Result[String, EpwError] {
+  let n = data.length()
+  if n == 0 {
+    return Err(EmptyInput)
+  }
+  if n >= 3 &&
+    data[0].to_int() == 0xEF &&
+    data[1].to_int() == 0xBB &&
+    data[2].to_int() == 0xBF {
+    return decode_strict_utf8_bytes(data, 3)
+  }
+  if n >= 2 && data[0].to_int() == 0xFF && data[1].to_int() == 0xFE {
+    return decode_strict_utf16_bytes(data, true)
+  }
+  if n >= 2 && data[0].to_int() == 0xFE && data[1].to_int() == 0xFF {
+    return decode_strict_utf16_bytes(data, false)
+  }
+  decode_strict_utf8_bytes(data, 0)
+}
+
+///|
+/// Parse raw U.S. DOE EnergyPlus Weather (`.epw`) bytes across UTF-8, UTF-8 BOM, UTF-16 LE BOM,
+/// and UTF-16 BE BOM encodings identically across JS, Wasm-GC, and Native backends.
+pub fn parse_epw_bytes(data : Bytes) -> Result[EpwDocument, EpwError] {
+  match decode_epw_bytes(data) {
+    Err(e) => Err(e)
+    Ok(text) => parse_epw(text)
+  }
+}

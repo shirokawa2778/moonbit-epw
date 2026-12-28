@@ -16,7 +16,7 @@ Usage:
   node tools/epw.cjs design-days [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs wind-rose [--calm-threshold <m/s>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs comfort [--out <file> [--exclusive]] <input | --stdin | ->
-  node tools/epw.cjs audit [--max-missing-pct <pct>] [--max-closure-rmse <Wh/m2>] [--max-closure-max <Wh/m2>] [--max-night-rad <Wh/m2>] [--dp-tol <C>] [--max-rh-err <pct>] [--max-p-dev <rel>] [--allow-partial] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/epw.cjs audit [--max-missing-pct <pct>] [--max-closure-rmse <Wh/m2>] [--max-closure-max <Wh/m2>] [--max-night-rad <Wh/m2>] [--max-kt <k_t>] [--dp-tol <C>] [--max-rh-err <pct>] [--max-p-dev <rel>] [--allow-partial] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs diff [--hdd-base <C>] [--cdd-base <C>] [--max-temp-delta <C>] [--max-dd-delta <dd>] [--max-ghi-rel <rel>] [--max-design-delta <C>] [--out <file> [--exclusive]] <fileA> <fileB>
   node tools/epw.cjs roundtrip [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs render-svg [--mode <climate|wind-rose>] [--title <text>] [--calm-threshold <m/s>] [--out <file> [--exclusive]] <input | --stdin | ->
@@ -53,16 +53,58 @@ function loadCore() {
   process.exit(2);
 }
 
-function decodeStrictUtf8(buf, label) {
+function decodeStrictText(buf, label) {
   if (buf.length === 0) {
     console.error(`Empty input from ${label}`);
     process.exit(2);
   }
-  if (
-    (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) ||
-    (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff)
-  ) {
-    console.error(`Unsupported UTF-16 encoding in ${label}; expected valid UTF-8`);
+  // Support UTF-16 LE BOM and UTF-16 BE BOM strictly (fail-closed on odd bytes, unpaired surrogates, NUL)
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    if ((buf.length - 2) % 2 !== 0) {
+      console.error(`Invalid UTF-16 LE byte length (${buf.length}) in ${label}`);
+      process.exit(2);
+    }
+    const body = buf.subarray(2);
+    for (let i = 0; i < body.length; i += 2) {
+      const cu = body[i] | (body[i + 1] << 8);
+      if (cu === 0) {
+        console.error(`Embedded NUL code unit in UTF-16 LE ${label}`);
+        process.exit(2);
+      }
+    }
+    const decoder = new TextDecoder("utf-16le", { fatal: true });
+    try {
+      return decoder.decode(body);
+    } catch (err) {
+      console.error(`Invalid UTF-16 LE byte sequence in ${label}: ${err.message}`);
+      process.exit(2);
+    }
+  }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    if ((buf.length - 2) % 2 !== 0) {
+      console.error(`Invalid UTF-16 BE byte length (${buf.length}) in ${label}`);
+      process.exit(2);
+    }
+    const swapped = Buffer.allocUnsafe(buf.length - 2);
+    for (let i = 2; i < buf.length; i += 2) {
+      const cu = (buf[i] << 8) | buf[i + 1];
+      if (cu === 0) {
+        console.error(`Embedded NUL code unit in UTF-16 BE ${label}`);
+        process.exit(2);
+      }
+      swapped[i - 2] = buf[i + 1];
+      swapped[i - 1] = buf[i];
+    }
+    const decoder = new TextDecoder("utf-16le", { fatal: true });
+    try {
+      return decoder.decode(swapped);
+    } catch (err) {
+      console.error(`Invalid UTF-16 BE byte sequence in ${label}: ${err.message}`);
+      process.exit(2);
+    }
+  }
+  if (buf.includes(0x00)) {
+    console.error(`Embedded NUL byte (0x00) in UTF-8 ${label}`);
     process.exit(2);
   }
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -84,7 +126,7 @@ function readTextInput(argPath) {
       console.error(`Failed to read stdin: ${err.message}`);
       process.exit(2);
     }
-    return decodeStrictUtf8(raw, "stdin");
+    return decodeStrictText(raw, "stdin");
   }
   try {
     raw = fs.readFileSync(argPath);
@@ -92,7 +134,7 @@ function readTextInput(argPath) {
     console.error(`Failed to read file '${argPath}': ${err.message}`);
     process.exit(2);
   }
-  return decodeStrictUtf8(raw, `'${argPath}'`);
+  return decodeStrictText(raw, `'${argPath}'`);
 }
 
 function writeFileOutput(destPath, content, exclusive) {
@@ -178,6 +220,7 @@ function parseArgs(argv) {
     maxClosureRmse: 25.0,
     maxClosureMax: 120.0,
     maxNightRad: 15.0,
+    maxKt: 1.2,
     dpTol: 0.5,
     maxRhErr: 10.0,
     maxPDev: 0.15,
@@ -225,6 +268,8 @@ function parseArgs(argv) {
       opts.maxClosureMax = parseFloatOpt(a, needVal(a));
     } else if (a === "--max-night-rad") {
       opts.maxNightRad = parseFloatOpt(a, needVal(a));
+    } else if (a === "--max-kt") {
+      opts.maxKt = parseFloatOpt(a, needVal(a));
     } else if (a === "--dp-tol") {
       opts.dpTol = parseFloatOpt(a, needVal(a));
     } else if (a === "--max-rh-err") {
@@ -336,6 +381,7 @@ function main() {
         opts.maxClosureRmse,
         opts.maxClosureMax,
         opts.maxNightRad,
+        opts.maxKt,
         opts.dpTol,
         opts.maxRhErr,
         opts.maxPDev,

@@ -978,15 +978,18 @@ pub fn render_climate_html(
     "</td></tr>\n",
   )
   sb.write_string(
-    "<tr><td>Daytime Solar Closure RMSE / Max</td><td>" +
+    "<tr><td>Daytime Solar Closure RMSE / Max &amp; Clearness Index k_t</td><td>" +
     fmt_fixed(cert.solar_closure_rmse_wh_m2, 3) +
     " / " +
     fmt_fixed(cert.solar_closure_max_err_wh_m2, 3) +
-    " Wh/m&sup2; (" +
+    " Wh/m&sup2; | max k_t=" +
+    fmt_fixed(cert.max_clearness_index_kt, 3) +
+    " (" +
     cert.daytime_solar_hours.to_string() +
     " hrs)</td><td>" +
     (if cert.nighttime_rad_violations == 0 &&
-      cert.negative_radiation_violations == 0 {
+      cert.negative_radiation_violations == 0 &&
+      cert.clearness_index_violations == 0 {
       "PASS"
     } else {
       "FAIL"

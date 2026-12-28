@@ -92,11 +92,13 @@ pub fn hdd_cdd_json(
             cdd_base_c~,
             unit=u,
           )
+          let enthalpy = @epw.compute_enthalpy_load_hours(doc)
           {
             "ok": ToJson::to_json(true),
             "schema": ToJson::to_json(SCHEMA_V1),
             "station_label": ToJson::to_json(doc.station_label()),
             "degree_days": ToJson::to_json(report),
+            "enthalpy_loads": ToJson::to_json(enthalpy),
           }
         }
       }
@@ -166,7 +168,36 @@ pub fn comfort_json(text : String) -> String {
 }
 
 ///|
-/// Run independent physical solar-closure, chronological, and psychrometric QC audit.
+/// Compute ASHRAE enthalpy-based sensible and latent cooling load hours.
+#export_name("enthalpy_loads_json")
+pub fn enthalpy_loads_json(
+  text : String,
+  sensible_base_c : Double,
+  latent_w_base_kg_kg : Double,
+  enthalpy_base_kj_kg : Double,
+) -> String {
+  let out : Json = match @epw.parse_epw(text) {
+    Err(e) => error_envelope(e)
+    Ok(doc) => {
+      let report = @epw.compute_enthalpy_load_hours(
+        doc,
+        sensible_base_c~,
+        latent_w_base_kg_kg~,
+        enthalpy_base_kj_kg~,
+      )
+      {
+        "ok": ToJson::to_json(true),
+        "schema": ToJson::to_json(SCHEMA_V1),
+        "station_label": ToJson::to_json(doc.station_label()),
+        "enthalpy_loads": ToJson::to_json(report),
+      }
+    }
+  }
+  out.stringify()
+}
+
+///|
+/// Run independent physical solar-closure, clearness-index, chronological, and psychrometric QC audit.
 #export_name("audit_json")
 pub fn audit_json(
   text : String,
@@ -174,6 +205,7 @@ pub fn audit_json(
   max_closure_rmse : Double,
   max_closure_max : Double,
   max_night_rad : Double,
+  max_kt : Double,
   dp_tol_c : Double,
   max_rh_err : Double,
   max_p_dev : Double,
@@ -184,6 +216,7 @@ pub fn audit_json(
     max_solar_closure_rmse_wh_m2: max_closure_rmse,
     max_solar_closure_max_err_wh_m2: max_closure_max,
     max_night_rad_wh_m2: max_night_rad,
+    max_clearness_index_kt: max_kt,
     dew_point_tolerance_c: dp_tol_c,
     max_rh_discrepancy_pct: max_rh_err,
     max_pressure_rel_dev: max_p_dev,

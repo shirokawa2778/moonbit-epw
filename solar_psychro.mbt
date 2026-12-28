@@ -141,6 +141,20 @@ pub fn solar_position_for_record(
 }
 
 ///|
+/// Compute the hourly clearness index `k_t = GHI / ETR_h` safely (returns `0.0` at night or when `ETR_h <= 0`).
+pub fn compute_clearness_index(
+  ghi_wh_m2 : Double,
+  sp : SolarPosition,
+) -> Double {
+  if sp.extraterrestrial_hor_w_m2 <= 1.0e-9 ||
+    ghi_wh_m2 <= 0.0 ||
+    is_missing_rad(ghi_wh_m2) {
+    return 0.0
+  }
+  ghi_wh_m2 / sp.extraterrestrial_hor_w_m2
+}
+
+///|
 /// Saturation water-vapor pressure `e_s(T)` (`Pa`) via Alduchov & Eskridge (1996) Magnus-Tetens formula.
 pub fn sat_vapor_pressure_pa(temp_c : Double) -> Double {
   610.94 * @math.exp(17.625 * temp_c / (temp_c + 243.04))

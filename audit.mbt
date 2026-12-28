@@ -129,6 +129,8 @@ pub fn audit_epw(
   let mut day_solar_hrs = 0
   let mut closure_sq_sum = 0.0
   let mut closure_max = 0.0
+  let mut max_kt = 0.0
+  let mut kt_viol = 0
   let mut night_rad_viol = 0
   let mut neg_rad_viol = 0
 
@@ -189,6 +191,15 @@ pub fn audit_epw(
       neg_rad_viol = neg_rad_viol + 1
     }
     let sp = solar_position_for_record(doc, r)
+    if ghi_ok && sp.cos_zenith > 0.087 && sp.extraterrestrial_hor_w_m2 > 1.0e-9 {
+      let kt = compute_clearness_index(r.ghi_wh_m2, sp)
+      if kt > max_kt {
+        max_kt = kt
+      }
+      if kt > config.max_clearness_index_kt {
+        kt_viol = kt_viol + 1
+      }
+    }
     if ghi_ok && dni_ok && dhi_ok {
       if sp.cos_zenith > 0.087 {
         // Sun > ~5 deg above horizon: check horizontal radiation closure
@@ -292,6 +303,17 @@ pub fn audit_epw(
     }
   }
 
+  if kt_viol > 0 {
+    issues.push(
+      "Daytime clearness index k_t exceeded " +
+      config.max_clearness_index_kt.to_string() +
+      " on " +
+      kt_viol.to_string() +
+      " hour(s) (max k_t=" +
+      max_kt.to_string() +
+      ")",
+    )
+  }
   if night_rad_viol > 0 {
     issues.push(
       "Nighttime positive radiation violations: " + night_rad_viol.to_string(),
@@ -409,6 +431,8 @@ pub fn audit_epw(
     daytime_solar_hours: day_solar_hrs,
     solar_closure_rmse_wh_m2: closure_rmse,
     solar_closure_max_err_wh_m2: closure_max,
+    max_clearness_index_kt: max_kt,
+    clearness_index_violations: kt_viol,
     nighttime_rad_violations: night_rad_viol,
     negative_radiation_violations: neg_rad_viol,
     dew_point_exceeds_dry_bulb_count: dp_gt_db,

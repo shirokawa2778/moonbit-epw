@@ -6,9 +6,23 @@ fn main {
     Err(e) => println("{\"ok\":false,\"error\":" + ToJson::to_json(e).stringify() + "}")
     Ok(doc) => {
       let roundtrip_ok = doc == base_doc
+      // Verify UTF-16 LE BOM pure-MoonBit byte parser parity across all 3 backends
+      let u16_arr : Array[Byte] = Array(capacity=2 + epw_text.length() * 2)
+      u16_arr.push(b'\xFF')
+      u16_arr.push(b'\xFE')
+      for i in 0..<epw_text.length() {
+        let cu = epw_text[i].to_int()
+        u16_arr.push((cu & 0xFF).to_byte())
+        u16_arr.push(((cu >> 8) & 0xFF).to_byte())
+      }
+      let utf16_ok = match @epw.parse_epw_bytes(Bytes::from_array(u16_arr)) {
+        Ok(d16) => d16 == base_doc
+        Err(_) => false
+      }
       let summary = @epw.compute_solar_summary(doc)
       let dd_c = @epw.compute_hdd_cdd(doc, hdd_base_c=18.0, cdd_base_c=18.0, unit=@epw.TempUnit::Celsius)
       let dd_f = @epw.compute_hdd_cdd(doc, hdd_base_c=18.0, cdd_base_c=18.0, unit=@epw.TempUnit::Fahrenheit)
+      let enth = @epw.compute_enthalpy_load_hours(doc)
       let unit_drift = (@epw.delta_f_to_c(dd_f.annual_hdd_hourly) - dd_c.annual_hdd_hourly).abs() /
         dd_c.annual_hdd_hourly
       let comfort = @epw.compute_thermal_comfort(doc)
@@ -33,13 +47,17 @@ fn main {
                     "ok": ToJson::to_json(true),
                     "record_count": ToJson::to_json(doc.records.length()),
                     "roundtrip_ok": ToJson::to_json(roundtrip_ok),
+                    "utf16_ok": ToJson::to_json(utf16_ok),
                     "certified": ToJson::to_json(cert.certified),
                     "defect_rejected": ToJson::to_json(!defect_cert.certified),
                     "closure_rmse": ToJson::to_json(cert.solar_closure_rmse_wh_m2),
+                    "max_kt": ToJson::to_json(cert.max_clearness_index_kt),
                     "unit_drift": ToJson::to_json(unit_drift),
                     "annual_ghi_kwh_m2": ToJson::to_json(summary.annual_ghi_kwh_m2),
                     "hdd_hourly": ToJson::to_json(dd_c.annual_hdd_hourly),
                     "cdd_hourly": ToJson::to_json(dd_c.annual_cdd_hourly),
+                    "annual_hdh": ToJson::to_json(dd_c.annual_hdh),
+                    "enthalpy_cooling_hours": ToJson::to_json(enth.enthalpy_cooling_hours),
                     "cooling_04_db_c": ToJson::to_json(design.cooling_04_db_c),
                     "cooling_04_mcwb_c": ToJson::to_json(design.cooling_04_mcwb_c),
                     "heating_996_db_c": ToJson::to_json(design.heating_996_db_c),

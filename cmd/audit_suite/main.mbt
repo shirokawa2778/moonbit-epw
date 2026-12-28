@@ -23,6 +23,7 @@ fn emit_fixture_audit(name : String) -> Unit {
         Ok(doc) => {
           let summary = @epw.compute_solar_summary(doc)
           let dd = @epw.compute_hdd_cdd(doc, hdd_base_c=18.0, cdd_base_c=18.0)
+          let enth = @epw.compute_enthalpy_load_hours(doc)
           let comfort = @epw.compute_thermal_comfort(doc)
           let cert = @epw.audit_epw(doc)
           match @epw.compute_design_days(doc) {
@@ -53,6 +54,7 @@ fn emit_fixture_audit(name : String) -> Unit {
                     "closure_rmse": ToJson::to_json(
                       cert.solar_closure_rmse_wh_m2,
                     ),
+                    "max_kt": ToJson::to_json(cert.max_clearness_index_kt),
                     "rh_rmse": ToJson::to_json(cert.rh_magnus_rmse_pct),
                     "unit_inv_err": ToJson::to_json(
                       cert.temp_unit_invariance_err,
@@ -63,6 +65,17 @@ fn emit_fixture_audit(name : String) -> Unit {
                     ),
                     "hdd_hourly": ToJson::to_json(dd.annual_hdd_hourly),
                     "cdd_hourly": ToJson::to_json(dd.annual_cdd_hourly),
+                    "hdh": ToJson::to_json(dd.annual_hdh),
+                    "cdh": ToJson::to_json(dd.annual_cdh),
+                    "enthalpy_cooling_hours": ToJson::to_json(
+                      enth.enthalpy_cooling_hours,
+                    ),
+                    "sensible_cooling_hours": ToJson::to_json(
+                      enth.sensible_cooling_hours,
+                    ),
+                    "latent_cooling_hours": ToJson::to_json(
+                      enth.latent_cooling_hours,
+                    ),
                     "cooling_04_db_c": ToJson::to_json(design.cooling_04_db_c),
                     "cooling_04_mcwb_c": ToJson::to_json(
                       design.cooling_04_mcwb_c,
@@ -88,7 +101,7 @@ fn emit_fixture_audit(name : String) -> Unit {
 fn main {
   let names : Array[String] = [
     "temperate_tmy", "hot_arid_tmy", "cold_subarctic_tmy", "temperate_future_2050",
-    "temperate_leap_8784",
+    "temperate_leap_8784", "southern_temperate_tmy", "arctic_polar_tmy",
   ]
   for i in 0..<names.length() {
     emit_fixture_audit(names[i])

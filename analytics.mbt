@@ -113,6 +113,8 @@ pub fn compute_hdd_cdd(
         }
       }
     }
+    let hdh_m = m_hdd_hr[m] * 24.0
+    let cdh_m = m_cdd_hr[m] * 24.0
     ann_hdd_hr = ann_hdd_hr + m_hdd_hr[m]
     ann_cdd_hr = ann_cdd_hr + m_cdd_hr[m]
     ann_hdd_day = ann_hdd_day + m_hdd_day[m]
@@ -123,6 +125,8 @@ pub fn compute_hdd_cdd(
       valid_hours: m_valid[m],
       hdd_hourly: m_hdd_hr[m],
       cdd_hourly: m_cdd_hr[m],
+      hdh: hdh_m,
+      cdh: cdh_m,
       hdd_daily_mean: m_hdd_day[m],
       cdd_daily_mean: m_cdd_day[m],
     })
@@ -134,8 +138,173 @@ pub fn compute_hdd_cdd(
     cdd_base: c_base,
     annual_hdd_hourly: ann_hdd_hr,
     annual_cdd_hourly: ann_cdd_hr,
+    annual_hdh: ann_hdd_hr * 24.0,
+    annual_cdh: ann_cdd_hr * 24.0,
     annual_hdd_daily_mean: ann_hdd_day,
     annual_cdd_daily_mean: ann_cdd_day,
+    monthly,
+  }
+}
+
+///|
+/// Compute ASHRAE enthalpy-based sensible and latent outdoor-air cooling load hours and energy indices
+/// (`kJ·h/kg_dry_air`) relative to configurable indoor reference thresholds (`sensible_base_c=24.0 °C`,
+/// `latent_w_base_kg_kg=0.0093 kg/kg`, `enthalpy_base_kj_kg=48.0 kJ/kg`).
+pub fn compute_enthalpy_load_hours(
+  doc : EpwDocument,
+  sensible_base_c~ : Double = 24.0,
+  latent_w_base_kg_kg~ : Double = 0.0093,
+  enthalpy_base_kj_kg~ : Double = 48.0,
+) -> EnthalpyLoadReport {
+  let rph = if doc.data_periods.records_per_hour > 0 {
+    doc.data_periods.records_per_hour
+  } else {
+    1
+  }
+  let dt_hr = 1.0 / rph.to_double()
+  let p_isa = isa_standard_pressure_pa(doc.location.elevation_m)
+
+  let m_valid : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_enth_hrs : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_sens_hrs : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_lat_hrs : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_sim_hrs : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_sens_only : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_lat_only : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_econ_hrs : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_enth_idx : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_sens_idx : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_lat_idx : FixedArray[Double] = FixedArray::make(12, 0.0)
+
+  let mut sum_h = 0.0
+  let mut cnt_h = 0
+  let mut max_h = -1.0e9
+
+  for i in 0..<doc.records.length() {
+    let r = doc.records[i]
+    if is_missing_temp(r.dry_bulb_c) || r.month < 1 || r.month > 12 {
+      continue
+    }
+    let db = r.dry_bulb_c
+    let dp = if !is_missing_temp(r.dew_point_c) {
+      if r.dew_point_c > db {
+        db
+      } else {
+        r.dew_point_c
+      }
+    } else if !is_missing_rh(r.rel_humidity_pct) {
+      dew_point_from_db_rh(db, r.rel_humidity_pct)
+    } else {
+      db - 5.0
+    }
+    let p = if is_missing_pressure(r.atmos_pressure_pa) {
+      p_isa
+    } else {
+      r.atmos_pressure_pa
+    }
+    let w = humidity_ratio(sat_vapor_pressure_pa(dp), p)
+    let h = moist_air_enthalpy_kj_kg(db, w)
+    let m = r.month - 1
+
+    m_valid[m] = m_valid[m] + dt_hr
+    sum_h = sum_h + h
+    cnt_h = cnt_h + 1
+    if h > max_h {
+      max_h = h
+    }
+
+    let is_sens = db > sensible_base_c
+    let is_lat = w > latent_w_base_kg_kg
+    if h > enthalpy_base_kj_kg {
+      m_enth_hrs[m] = m_enth_hrs[m] + dt_hr
+      m_enth_idx[m] = m_enth_idx[m] + (h - enthalpy_base_kj_kg) * dt_hr
+    }
+    if is_sens {
+      m_sens_hrs[m] = m_sens_hrs[m] + dt_hr
+      m_sens_idx[m] = m_sens_idx[m] + 1.006 * (db - sensible_base_c) * dt_hr
+    }
+    if is_lat {
+      m_lat_hrs[m] = m_lat_hrs[m] + dt_hr
+      m_lat_idx[m] = m_lat_idx[m] + 2501.0 * (w - latent_w_base_kg_kg) * dt_hr
+    }
+    if is_sens && is_lat {
+      m_sim_hrs[m] = m_sim_hrs[m] + dt_hr
+    } else if is_sens {
+      m_sens_only[m] = m_sens_only[m] + dt_hr
+    } else if is_lat {
+      m_lat_only[m] = m_lat_only[m] + dt_hr
+    }
+    if !is_sens && h <= enthalpy_base_kj_kg {
+      m_econ_hrs[m] = m_econ_hrs[m] + dt_hr
+    }
+  }
+
+  let mut ann_valid = 0.0
+  let mut ann_enth_hrs = 0.0
+  let mut ann_sens_hrs = 0.0
+  let mut ann_lat_hrs = 0.0
+  let mut ann_sim_hrs = 0.0
+  let mut ann_sens_only = 0.0
+  let mut ann_lat_only = 0.0
+  let mut ann_econ = 0.0
+  let mut ann_enth_idx = 0.0
+  let mut ann_sens_idx = 0.0
+  let mut ann_lat_idx = 0.0
+  let monthly : Array[MonthlyEnthalpyLoad] = Array(capacity=12)
+
+  for m in 0..<12 {
+    ann_valid = ann_valid + m_valid[m]
+    ann_enth_hrs = ann_enth_hrs + m_enth_hrs[m]
+    ann_sens_hrs = ann_sens_hrs + m_sens_hrs[m]
+    ann_lat_hrs = ann_lat_hrs + m_lat_hrs[m]
+    ann_sim_hrs = ann_sim_hrs + m_sim_hrs[m]
+    ann_sens_only = ann_sens_only + m_sens_only[m]
+    ann_lat_only = ann_lat_only + m_lat_only[m]
+    ann_econ = ann_econ + m_econ_hrs[m]
+    ann_enth_idx = ann_enth_idx + m_enth_idx[m]
+    ann_sens_idx = ann_sens_idx + m_sens_idx[m]
+    ann_lat_idx = ann_lat_idx + m_lat_idx[m]
+    monthly.push({
+      month: m + 1,
+      valid_hours: m_valid[m],
+      enthalpy_cooling_hours: m_enth_hrs[m],
+      sensible_cooling_hours: m_sens_hrs[m],
+      latent_cooling_hours: m_lat_hrs[m],
+      simultaneous_sensible_latent_hours: m_sim_hrs[m],
+      sensible_only_hours: m_sens_only[m],
+      latent_only_hours: m_lat_only[m],
+      economizer_hours: m_econ_hrs[m],
+      cooling_enthalpy_kj_hr_kg: m_enth_idx[m],
+      sensible_cooling_kj_hr_kg: m_sens_idx[m],
+      latent_cooling_kj_hr_kg: m_lat_idx[m],
+    })
+  }
+
+  {
+    sensible_base_c,
+    latent_w_base_kg_kg,
+    enthalpy_base_kj_kg,
+    valid_hours: ann_valid,
+    enthalpy_cooling_hours: ann_enth_hrs,
+    sensible_cooling_hours: ann_sens_hrs,
+    latent_cooling_hours: ann_lat_hrs,
+    simultaneous_sensible_latent_hours: ann_sim_hrs,
+    sensible_only_hours: ann_sens_only,
+    latent_only_hours: ann_lat_only,
+    economizer_hours: ann_econ,
+    cooling_enthalpy_kj_hr_kg: ann_enth_idx,
+    sensible_cooling_kj_hr_kg: ann_sens_idx,
+    latent_cooling_kj_hr_kg: ann_lat_idx,
+    mean_annual_enthalpy_kj_kg: if cnt_h > 0 {
+      sum_h / cnt_h.to_double()
+    } else {
+      0.0
+    },
+    max_annual_enthalpy_kj_kg: if cnt_h > 0 {
+      max_h
+    } else {
+      0.0
+    },
     monthly,
   }
 }

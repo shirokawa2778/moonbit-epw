@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Production CLI contract & boundary test suite for tools/epw.cjs (30 real subprocess checks)."""
+"""Production CLI contract & boundary test suite for tools/epw.cjs (33 real subprocess checks)."""
 
 from __future__ import annotations
 
@@ -66,14 +66,20 @@ def main() -> int:
         assert len(summ["monthly"]) == 12
         checks += 1
 
-        # 6. hdd-cdd in Celsius vs Fahrenheit physical unit invariance < 1e-12
+        # 6. hdd-cdd in Celsius vs Fahrenheit physical unit invariance < 1e-12 + HDH/CDH + enthalpy_loads
         rc_c, out_c, _ = run_cli(["hdd-cdd", "--hdd-base", "18.0", "--cdd-base", "18.0", "--unit", "c", str(EX / "temperate_tmy.epw")])
         rc_f, out_f, _ = run_cli(["hdd-cdd", "--hdd-base", "18.0", "--cdd-base", "18.0", "--unit", "f", str(EX / "temperate_tmy.epw")])
         assert rc_c == 0 and rc_f == 0
-        dd_c = json.loads(out_c)["degree_days"]
+        resp_c = json.loads(out_c)
+        dd_c = resp_c["degree_days"]
         dd_f = json.loads(out_f)["degree_days"]
+        enth_c = resp_c["enthalpy_loads"]
         assert abs(dd_f["annual_hdd_hourly"] / 1.8 - dd_c["annual_hdd_hourly"]) / dd_c["annual_hdd_hourly"] < 1e-12
         assert abs(dd_f["annual_cdd_hourly"] / 1.8 - dd_c["annual_cdd_hourly"]) / dd_c["annual_cdd_hourly"] < 1e-12
+        assert abs(dd_c["annual_hdh"] - 24.0 * dd_c["annual_hdd_hourly"]) < 1e-10
+        assert abs(dd_c["annual_cdh"] - 24.0 * dd_c["annual_cdd_hourly"]) < 1e-10
+        assert abs(enth_c["valid_hours"] - 8760.0) < 1e-12
+        assert abs(enth_c["sensible_cooling_hours"] - (enth_c["sensible_only_hours"] + enth_c["simultaneous_sensible_latent_hours"])) < 1e-12
         checks += 1
 
         # 7. hdd-cdd invalid unit fails closed with exit 2
@@ -229,17 +235,36 @@ def main() -> int:
         assert rc == 0 and json.loads(out)["location"]["city"] == "Fairbanks-Ref"
         checks += 1
 
-        # 25. invalid UTF-16 BOM rejected fail-closed with exit 2
-        rc, _, err = run_cli(["inspect", "--stdin"], stdin_bytes=b"\xff\xfe\x4c\x00")
+        # 25. valid UTF-16 LE BOM & UTF-16 BE BOM + CRLF inputs produce identical SHA-256 to UTF-8!
+        raw_txt = (EX / "temperate_tmy.epw").read_text(encoding="utf-8")
+        crlf_txt = raw_txt.replace("\n", "\r\n")
+        u16le_bytes = b"\xff\xfe" + crlf_txt.encode("utf-16-le")
+        u16be_bytes = b"\xfe\xff" + crlf_txt.encode("utf-16-be")
+        rc_le, out_le, _ = run_cli(["inspect", "--stdin"], stdin_bytes=u16le_bytes)
+        rc_be, out_be, _ = run_cli(["inspect", "--stdin"], stdin_bytes=u16be_bytes)
+        assert rc_le == 0 and rc_be == 0
+        assert json.loads(out_le)["canonical_sha256_hex"] == insp["canonical_sha256_hex"]
+        assert json.loads(out_be)["canonical_sha256_hex"] == insp["canonical_sha256_hex"]
+        checks += 1
+
+        # 26. malformed odd-length UTF-16 LE BOM rejected fail-closed with exit 2
+        rc, _, err = run_cli(["inspect", "--stdin"], stdin_bytes=b"\xff\xfe\x4c")
         assert rc == 2 and "UTF-16" in err
         checks += 1
 
-        # 26. invalid mid-stream UTF-8 sequence rejected fail-closed with exit 2
+        # 27. invalid mid-stream UTF-8 sequence rejected fail-closed with exit 2
         rc, _, err = run_cli(["inspect", "--stdin"], stdin_bytes=b"LOCATION,\xc3\x28\n")
         assert rc == 2 and "Invalid UTF-8" in err
         checks += 1
 
-        # 27. malformed EPW (bad latitude > 90) rejected with exit 2 and JSON diagnostic
+        # 28. audit --max-kt rejects super-extraterrestrial clearness index spike (exit 3)
+        rc_kt, out_kt, _ = run_cli(["audit", "--max-kt", "0.5", str(EX / "temperate_tmy.epw")])
+        assert rc_kt == 3
+        kt_aud = json.loads(out_kt)["audit"]
+        assert kt_aud["certified"] is False and kt_aud["clearness_index_violations"] > 0
+        checks += 1
+
+        # 29. malformed EPW (bad latitude > 90) rejected with exit 2 and JSON diagnostic
         bad_loc_parts = lines[0].split(",")
         bad_loc_parts[6] = "95.0"
         bad_lat = ("\n".join([",".join(bad_loc_parts)] + lines[1:32]) + "\n").encode("utf-8")
@@ -247,18 +272,23 @@ def main() -> int:
         assert rc == 2 and json.loads(out)["ok"] is False and "InvalidCoordinate" in out
         checks += 1
 
-        # 28. truncated data row (< 35 cols) rejected with exit 2 and line number
+        # 30. truncated data row (< 35 cols) rejected with exit 2 and line number
         trunc = ("\n".join(lines[:8] + ["2023,1,1,1,60,?9,10.0,5.0"]) + "\n").encode("utf-8")
         rc, out, _ = run_cli(["summary", "--stdin"], stdin_bytes=trunc)
         assert rc == 2 and json.loads(out)["ok"] is False and "InvalidFieldCount" in out
         checks += 1
 
-        # 29. empty stdin rejected with exit 2
+        # 31. empty stdin rejected with exit 2
         rc, _, err = run_cli(["inspect", "--stdin"], stdin_bytes=b"")
         assert rc == 2 and "Empty input" in err
         checks += 1
 
-        # 30. unknown option, bad --mode, and --exclusive without --out rejected with exit 2
+        # 32. embedded NUL byte rejected fail-closed with exit 2
+        rc, _, err = run_cli(["inspect", "--stdin"], stdin_bytes=b"LOCATION\x00,City\n")
+        assert rc == 2 and "NUL" in err
+        checks += 1
+
+        # 33. unknown option, bad --mode, and --exclusive without --out rejected with exit 2
         rc_a, _, _ = run_cli(["inspect", "--unknown-flag", str(EX / "temperate_tmy.epw")])
         rc_b, _, _ = run_cli(["inspect", "--exclusive", str(EX / "temperate_tmy.epw")])
         rc_c, _, _ = run_cli(["render-svg", "--mode", "badmode", str(EX / "temperate_tmy.epw")])

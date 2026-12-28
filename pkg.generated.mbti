@@ -55,7 +55,11 @@ pub fn audit_epw(EpwDocument, config? : AuditConfig) -> EpwAuditCertificate
 
 pub fn celsius_to_fahrenheit(Double) -> Double
 
+pub fn compute_clearness_index(Double, SolarPosition) -> Double
+
 pub fn compute_design_days(EpwDocument) -> Result[DesignDaysReport, EpwError]
+
+pub fn compute_enthalpy_load_hours(EpwDocument, sensible_base_c? : Double, latent_w_base_kg_kg? : Double, enthalpy_base_kj_kg? : Double) -> EnthalpyLoadReport
 
 pub fn compute_hdd_cdd(EpwDocument, hdd_base_c? : Double, cdd_base_c? : Double, unit? : TempUnit) -> DegreeDaysReport
 
@@ -75,6 +79,8 @@ pub fn days_in_month(Int32, Int32) -> Int32
 
 pub fn days_in_month_flag(Int32, Bool) -> Int32
 
+pub fn decode_epw_bytes(Bytes) -> Result[String, EpwError]
+
 pub fn delta_c_to_f(Double) -> Double
 
 pub fn delta_f_to_c(Double) -> Double
@@ -85,11 +91,15 @@ pub fn diff_epw(EpwDocument, EpwDocument, hdd_base_c? : Double, cdd_base_c? : Do
 
 pub fn fahrenheit_to_celsius(Double) -> Double
 
+pub fn fixture_arctic_polar_tmy() -> EpwDocument
+
 pub fn fixture_cold_subarctic_tmy() -> EpwDocument
 
 pub fn fixture_defective_audit() -> EpwDocument
 
 pub fn fixture_hot_arid_tmy() -> EpwDocument
+
+pub fn fixture_southern_temperate_tmy() -> EpwDocument
 
 pub fn fixture_temperate_future_2050() -> EpwDocument
 
@@ -145,6 +155,8 @@ pub fn moist_air_enthalpy_kj_kg(Double, Double) -> Double
 
 pub fn parse_epw(String) -> Result[EpwDocument, EpwError]
 
+pub fn parse_epw_bytes(Bytes) -> Result[EpwDocument, EpwError]
+
 pub fn render_climate_html(EpwDocument, ClimateSummary, DegreeDaysReport, DesignDaysReport, WindRoseReport, ThermalComfortReport, EpwAuditCertificate, title? : String) -> String
 
 pub fn render_climate_svg(EpwDocument, ClimateSummary, ThermalComfortReport, EpwAuditCertificate, title? : String) -> String
@@ -174,6 +186,7 @@ pub(all) struct AuditConfig {
   max_solar_closure_rmse_wh_m2 : Double
   max_solar_closure_max_err_wh_m2 : Double
   max_night_rad_wh_m2 : Double
+  max_clearness_index_kt : Double
   dew_point_tolerance_c : Double
   max_rh_discrepancy_pct : Double
   max_pressure_rel_dev : Double
@@ -206,6 +219,8 @@ pub(all) struct DegreeDaysReport {
   cdd_base : Double
   annual_hdd_hourly : Double
   annual_cdd_hourly : Double
+  annual_hdh : Double
+  annual_cdh : Double
   annual_hdd_daily_mean : Double
   annual_cdd_daily_mean : Double
   monthly : Array[MonthlyDegreeDays]
@@ -233,6 +248,27 @@ pub(all) struct DesignDaysReport {
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct EnthalpyLoadReport {
+  sensible_base_c : Double
+  latent_w_base_kg_kg : Double
+  enthalpy_base_kj_kg : Double
+  valid_hours : Double
+  enthalpy_cooling_hours : Double
+  sensible_cooling_hours : Double
+  latent_cooling_hours : Double
+  simultaneous_sensible_latent_hours : Double
+  sensible_only_hours : Double
+  latent_only_hours : Double
+  economizer_hours : Double
+  cooling_enthalpy_kj_hr_kg : Double
+  sensible_cooling_kj_hr_kg : Double
+  latent_cooling_kj_hr_kg : Double
+  mean_annual_enthalpy_kj_kg : Double
+  max_annual_enthalpy_kj_kg : Double
+  monthly : Array[MonthlyEnthalpyLoad]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct EpwAuditCertificate {
   certified : Bool
   station_label : String
@@ -256,6 +292,8 @@ pub(all) struct EpwAuditCertificate {
   daytime_solar_hours : Int32
   solar_closure_rmse_wh_m2 : Double
   solar_closure_max_err_wh_m2 : Double
+  max_clearness_index_kt : Double
+  clearness_index_violations : Int32
   nighttime_rad_violations : Int32
   negative_radiation_violations : Int32
   dew_point_exceeds_dry_bulb_count : Int32
@@ -326,6 +364,7 @@ pub fn EpwDocument::station_label(Self) -> String
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) enum EpwError {
   EmptyInput
+  InvalidEncoding(String)
   MalformedHeader(Int32, String, String)
   InvalidFieldCount(Int32, Int32, Int32)
   InvalidNumber(Int32, String, String)
@@ -466,8 +505,26 @@ pub(all) struct MonthlyDegreeDays {
   valid_hours : Int32
   hdd_hourly : Double
   cdd_hourly : Double
+  hdh : Double
+  cdh : Double
   hdd_daily_mean : Double
   cdd_daily_mean : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct MonthlyEnthalpyLoad {
+  month : Int32
+  valid_hours : Double
+  enthalpy_cooling_hours : Double
+  sensible_cooling_hours : Double
+  latent_cooling_hours : Double
+  simultaneous_sensible_latent_hours : Double
+  sensible_only_hours : Double
+  latent_only_hours : Double
+  economizer_hours : Double
+  cooling_enthalpy_kj_hr_kg : Double
+  sensible_cooling_kj_hr_kg : Double
+  latent_cooling_kj_hr_kg : Double
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)

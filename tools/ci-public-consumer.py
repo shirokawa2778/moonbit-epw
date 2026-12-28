@@ -71,10 +71,13 @@ def main() -> int:
             assert payload["ok"] is True
             assert payload["record_count"] == 8760
             assert payload["roundtrip_ok"] is True
+            assert payload["utf16_ok"] is True
             assert payload["certified"] is True
             assert payload["defect_rejected"] is True
             assert payload["closure_rmse"] < 0.05
+            assert 0.4 < payload["max_kt"] < 1.1
             assert payload["unit_drift"] < 1e-12
+            assert payload["enthalpy_cooling_hours"] > 0.0
             assert payload["future_diff_exceeded"] is True
             assert len(payload["sha256"]) == 64
             assert payload["climate_svg_len"] > 3000
@@ -93,6 +96,7 @@ def main() -> int:
             for k in (
                 "record_count",
                 "roundtrip_ok",
+                "utf16_ok",
                 "certified",
                 "defect_rejected",
                 "prevailing_wind",
@@ -103,10 +107,13 @@ def main() -> int:
                 assert cur[k] == base[k], f"Cross-backend mismatch on {k}: js={base[k]} vs {t}={cur[k]}"
             for fk in (
                 "closure_rmse",
+                "max_kt",
                 "unit_drift",
                 "annual_ghi_kwh_m2",
                 "hdd_hourly",
                 "cdd_hourly",
+                "annual_hdh",
+                "enthalpy_cooling_hours",
                 "cooling_04_db_c",
                 "cooling_04_mcwb_c",
                 "heating_996_db_c",

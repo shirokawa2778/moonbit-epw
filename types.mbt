@@ -193,6 +193,8 @@ pub(all) enum TempUnit {
 pub(all) enum EpwError {
   /// Input string was empty or whitespace-only.
   EmptyInput
+  /// Invalid UTF-8 or UTF-16 byte stream encoding.
+  InvalidEncoding(String)
   /// Missing or malformed normative EPW header line (`line, expected_header, detail`).
   MalformedHeader(Int32, String, String)
   /// Insufficient comma-separated columns on a line (`line, expected_min, actual`).
@@ -460,6 +462,8 @@ pub(all) struct AuditConfig {
   max_solar_closure_max_err_wh_m2 : Double
   /// Maximum tolerated nighttime solar irradiance when sun is below horizon (`Wh/m²`, default `15.0`).
   max_night_rad_wh_m2 : Double
+  /// Maximum physically permitted daytime clearness index `k_t = GHI / ETR_h` (default `1.2`).
+  max_clearness_index_kt : Double
   /// Maximum tolerated `dew_point - dry_bulb` overshoot (`°C`, default `0.5`).
   dew_point_tolerance_c : Double
   /// Maximum tolerated Magnus-Tetens RH discrepancy (`%`, default `10.0`).
@@ -478,6 +482,7 @@ pub fn AuditConfig::default() -> AuditConfig {
     max_solar_closure_rmse_wh_m2: 25.0,
     max_solar_closure_max_err_wh_m2: 120.0,
     max_night_rad_wh_m2: 15.0,
+    max_clearness_index_kt: 1.2,
     dew_point_tolerance_c: 0.5,
     max_rh_discrepancy_pct: 10.0,
     max_pressure_rel_dev: 0.15,
@@ -511,6 +516,8 @@ pub(all) struct EpwAuditCertificate {
   daytime_solar_hours : Int32
   solar_closure_rmse_wh_m2 : Double
   solar_closure_max_err_wh_m2 : Double
+  max_clearness_index_kt : Double
+  clearness_index_violations : Int32
   nighttime_rad_violations : Int32
   negative_radiation_violations : Int32
   dew_point_exceeds_dry_bulb_count : Int32
@@ -525,7 +532,7 @@ pub(all) struct EpwAuditCertificate {
 }
 
 ///|
-/// Monthly Heating & Cooling Degree Days breakdown.
+/// Monthly Heating & Cooling Degree Days (`HDD`/`CDD`) and Degree Hours (`HDH`/`CDH`) breakdown.
 #derive(Debug, Eq, ToJson)
 pub(all) struct MonthlyDegreeDays {
   month : Int32
@@ -533,12 +540,14 @@ pub(all) struct MonthlyDegreeDays {
   valid_hours : Int32
   hdd_hourly : Double
   cdd_hourly : Double
+  hdh : Double
+  cdh : Double
   hdd_daily_mean : Double
   cdd_daily_mean : Double
 }
 
 ///|
-/// Annual & monthly Heating/Cooling Degree Days report (in `Celsius` °C-days or `Fahrenheit` °F-days).
+/// Annual & monthly Heating/Cooling Degree Days and Degree Hours report (in `Celsius` or `Fahrenheit`).
 #derive(Debug, Eq, ToJson)
 pub(all) struct DegreeDaysReport {
   unit : TempUnit
@@ -546,9 +555,52 @@ pub(all) struct DegreeDaysReport {
   cdd_base : Double
   annual_hdd_hourly : Double
   annual_cdd_hourly : Double
+  annual_hdh : Double
+  annual_cdh : Double
   annual_hdd_daily_mean : Double
   annual_cdd_daily_mean : Double
   monthly : Array[MonthlyDegreeDays]
+}
+
+///|
+/// Monthly enthalpy-based sensible and latent cooling load hours breakdown.
+#derive(Debug, Eq, ToJson)
+pub(all) struct MonthlyEnthalpyLoad {
+  month : Int32
+  valid_hours : Double
+  enthalpy_cooling_hours : Double
+  sensible_cooling_hours : Double
+  latent_cooling_hours : Double
+  simultaneous_sensible_latent_hours : Double
+  sensible_only_hours : Double
+  latent_only_hours : Double
+  economizer_hours : Double
+  cooling_enthalpy_kj_hr_kg : Double
+  sensible_cooling_kj_hr_kg : Double
+  latent_cooling_kj_hr_kg : Double
+}
+
+///|
+/// Annual & monthly ASHRAE enthalpy-based sensible/latent cooling load hours and outdoor-air energy indices.
+#derive(Debug, Eq, ToJson)
+pub(all) struct EnthalpyLoadReport {
+  sensible_base_c : Double
+  latent_w_base_kg_kg : Double
+  enthalpy_base_kj_kg : Double
+  valid_hours : Double
+  enthalpy_cooling_hours : Double
+  sensible_cooling_hours : Double
+  latent_cooling_hours : Double
+  simultaneous_sensible_latent_hours : Double
+  sensible_only_hours : Double
+  latent_only_hours : Double
+  economizer_hours : Double
+  cooling_enthalpy_kj_hr_kg : Double
+  sensible_cooling_kj_hr_kg : Double
+  latent_cooling_kj_hr_kg : Double
+  mean_annual_enthalpy_kj_kg : Double
+  max_annual_enthalpy_kj_kg : Double
+  monthly : Array[MonthlyEnthalpyLoad]
 }
 
 ///|

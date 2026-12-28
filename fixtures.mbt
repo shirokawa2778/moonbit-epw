@@ -43,12 +43,13 @@ fn build_synthetic_climate(
     (2.0, 0.45, 0.95),
     (4.0, 0.22, 1.65),
   ]
+  let hemi_sign = if lat < 0.0 { -1.0 } else { 1.0 }
   for ds_i in 0..<depth_specs.length() {
     let (dm, damp, lag_rad) = depth_specs[ds_i]
     let mtemps : Array[Double] = Array(capacity=12)
     for m in 0..<12 {
       let ang = 2.0 * PI * (m.to_double() - 0.5) / 12.0 - lag_rad
-      let tg = round1(t_mean - t_season_amp * damp * @math.cos(ang))
+      let tg = round1(t_mean - hemi_sign * t_season_amp * damp * @math.cos(ang))
       mtemps.push(tg)
     }
     depths_arr.push({
@@ -75,7 +76,7 @@ fn build_synthetic_climate(
       let cloud_wave = 0.5 +
         0.5 * @math.sin(2.0 * PI * doy_acc.to_double() / 4.3 + 0.7)
       let daily_base_t = t_mean -
-        t_season_amp * @math.cos(season_phase) +
+        hemi_sign * t_season_amp * @math.cos(season_phase) +
         synoptic
 
       for hour in 1..<=24 {
@@ -343,6 +344,25 @@ pub fn fixture_defective_audit() -> EpwDocument {
 }
 
 ///|
+/// Built-in 8,760-hour Southern Hemisphere temperate coastal climate TMY fixture (Sydney -33.87°S, +151.21°E, TZ +10).
+pub fn fixture_southern_temperate_tmy() -> EpwDocument {
+  build_synthetic_climate(
+    "Sydney-Ref", "NSW", "AUS", "947670", -33.87, 151.21, 10.0, 19.0, 2023, false,
+    18.0, 5.8, 4.6, 5.2, 0.80, 157.5, 3.8, 1.0, -5.0, "Clean-room synthetic Southern Hemisphere 8760h TMY climate (austral summer in Jan, exact solar closure)",
+  )
+}
+
+///|
+/// Built-in 8,760-hour high-latitude Arctic polar climate TMY fixture (Tromso +69.65°N, +18.96°E, TZ +1)
+/// exercising both midnight-sun polar day (24/24 sunlit hours in June) and polar night (0/24 sunlit hours in Dec).
+pub fn fixture_arctic_polar_tmy() -> EpwDocument {
+  build_synthetic_climate(
+    "Tromso-Ref", "NO", "NOR", "010260", 69.65, 18.96, 1.0, 100.0, 2023, false, 2.8,
+    9.2, 2.8, 3.2, 0.74, 202.5, 4.1, 0.92, -1.0, "Clean-room synthetic Arctic polar 8760h TMY climate with polar day and polar night solar extremes",
+  )
+}
+
+///|
 /// Dispatch built-in climate fixtures by canonical name.
 pub fn generate_fixture_epw(name : String) -> Result[EpwDocument, EpwError] {
   match name {
@@ -351,6 +371,8 @@ pub fn generate_fixture_epw(name : String) -> Result[EpwDocument, EpwError] {
     "cold_subarctic_tmy" => Ok(fixture_cold_subarctic_tmy())
     "temperate_future_2050" => Ok(fixture_temperate_future_2050())
     "temperate_leap_8784" => Ok(fixture_temperate_leap_8784())
+    "southern_temperate_tmy" => Ok(fixture_southern_temperate_tmy())
+    "arctic_polar_tmy" => Ok(fixture_arctic_polar_tmy())
     "defective_audit" => Ok(fixture_defective_audit())
     _ => Err(UnknownFixture(name))
   }
