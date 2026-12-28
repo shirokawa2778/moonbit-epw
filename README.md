@@ -7,7 +7,7 @@ Clean-room pure MoonBit 1.0 (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3
 - **3-backend verified parity**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) produce identical FIPS 180-4 SHA-256 digests and `< 1e-12` numerical parity across **7 full-year climates (61,344 hourly 35-column records)** spanning Northern Hemisphere, Southern Hemisphere, Arctic polar day/night, desert, future 2050 warming, and 8,784-hour leap-year datasets.
 - **Independent Python 3 + NumPy/SciPy oracle verified**: `< 2.4e-15` solar closure, `0.00e+00` clearness index $k_t$, `< 2.4e-16` Magnus-Tetens RH, `< 7.2e-15` SciPy `brentq` thermodynamic wet-bulb, `< 9.4e-16` ASHRAE enthalpy cooling load indices, and `< 1.9e-12` HDD/CDD/HDH/CDH.
 
-> **Publication notice**: Module namespace is bound to `shirokawa2778/epw@0.1.0` (`https://github.com/shirokawa2778/moonbit-epw`); `mooncakes.io` live publication link will be added once verified with HTTP 200.
+> **Live package**: Published on `mooncakes.io` at [`shirokawa2778/epw@0.1.0`](https://mooncakes.io/docs/shirokawa2778/epw) (`moon add shirokawa2778/epw@0.1.0`) · GitHub: [`shirokawa2778/moonbit-epw`](https://github.com/shirokawa2778/moonbit-epw) · Verified green GitHub Actions CI (`Run 52349227080`, `moonc v1.0.0-rc3`).
 
 ---
 
@@ -161,6 +161,7 @@ Workload: `cmd/audit_suite` executing **7 full-year climates (61,344 hourly 35-c
 
 ## 8. Verification, Provenance & License
 
+- **Package & CI**: Published live on `mooncakes.io` at [https://mooncakes.io/docs/shirokawa2778/epw](https://mooncakes.io/docs/shirokawa2778/epw) (`moon add shirokawa2778/epw@0.1.0`); GitHub repository [https://github.com/shirokawa2778/moonbit-epw](https://github.com/shirokawa2778/moonbit-epw); verified green GitHub Actions CI [`Run 52349227080`](https://github.com/shirokawa2778/moonbit-epw/actions/runs/52349227080) on `moonc v1.0.0-rc3`.
 - **Tests & Contracts**: `59 / 59` tests × 3 backends (`js`, `wasm-gc`, `native`, `--deny-warn`, incl. `5` [README.mbt.md](README.mbt.md) doc-tests), `33 / 33` CLI subprocess contracts (`tools/ci-consumers.py`), standalone 3-backend `examples/public_consumer/` (`tools/ci-public-consumer.py`), and real archive + `9 / 9` adversarial mutant rejection (`tools/ci-package.py`).
 - **Documentation**: [VALIDATION.md](VALIDATION.md), [README.mbt.md](README.mbt.md), [PROPOSAL.md](PROPOSAL.md), [SOURCES.md](SOURCES.md), [NOTICE](NOTICE).
 - **License**: Verbatim OSI [Apache License, Version 2.0](LICENSE) (`11,358 B`, LF pinned via `.gitattributes`, SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
