@@ -153,12 +153,12 @@ fn build_synthetic_climate(
         let norm_wd = (raw_wd % 360.0 + 360.0) % 360.0
         let wd = round0(norm_wd)
         let ws_raw = base_wind_ms +
-          1.6 * @math.cos(diurnal_phase) +
-          1.4 *
+          1.9 * @math.cos(diurnal_phase) +
+          2.1 *
           @math.sin(
             2.0 * PI * doy_acc.to_double() / 3.9 + hour.to_double() * 0.2,
           )
-        let ws = if ws_raw < 0.3 { 0.0 } else { round1(ws_raw) }
+        let ws = if ws_raw < 0.35 { 0.0 } else { round1(ws_raw) }
 
         let snow_cm = if db < snow_cold_thresh_c { 18.0 } else { 0.0 }
         let days_snow = if snow_cm > 0.0 { 2 } else { 88 }
@@ -263,7 +263,7 @@ fn build_synthetic_climate(
 pub fn fixture_temperate_tmy() -> EpwDocument {
   build_synthetic_climate(
     "Boulder-Ref", "CO", "USA", "724699", 40.0, -105.25, -7.0, 1655.0, 2023, false,
-    11.5, 13.2, 6.8, 7.5, 0.84, 270.0, 3.6, 1.0, -2.0, "Clean-room synthetic temperate continental 8760h TMY climate, exact Spencer/NOAA solar closure",
+    11.5, 13.2, 6.8, 11.5, 0.84, 270.0, 3.2, 1.0, -2.0, "Clean-room synthetic temperate continental 8760h TMY climate, exact Spencer/NOAA solar closure",
   )
 }
 
@@ -272,7 +272,7 @@ pub fn fixture_temperate_tmy() -> EpwDocument {
 pub fn fixture_hot_arid_tmy() -> EpwDocument {
   build_synthetic_climate(
     "Phoenix-Ref", "AZ", "USA", "722780", 33.43, -112.02, -7.0, 339.0, 2023, false,
-    24.2, 11.5, 7.4, 14.5, 0.92, 112.5, 2.9, 1.05, -20.0, "Clean-room synthetic hot-arid desert 8760h TMY climate, high CDD and clear-sky DNI",
+    24.2, 11.5, 7.4, 22.0, 0.92, 112.5, 2.6, 1.05, -20.0, "Clean-room synthetic hot-arid desert 8760h TMY climate, high CDD and clear-sky DNI",
   )
 }
 
@@ -290,7 +290,7 @@ pub fn fixture_cold_subarctic_tmy() -> EpwDocument {
 pub fn fixture_temperate_future_2050() -> EpwDocument {
   build_synthetic_climate(
     "Boulder-Ref-2050", "CO", "USA", "724699", 40.0, -105.25, -7.0, 1655.0, 2050,
-    false, 14.0, 13.4, 7.0, 7.8, 0.84, 270.0, 3.7, 1.03, -2.0, "Clean-room synthetic 2050 warming scenario (+2.5 C mean dry-bulb, +3% irradiance) for diff gating",
+    false, 14.0, 13.4, 7.0, 11.8, 0.84, 270.0, 3.3, 1.03, -2.0, "Clean-room synthetic 2050 warming scenario (+2.5 C mean dry-bulb, +3% irradiance) for diff gating",
   )
 }
 
@@ -299,7 +299,7 @@ pub fn fixture_temperate_future_2050() -> EpwDocument {
 pub fn fixture_temperate_leap_8784() -> EpwDocument {
   build_synthetic_climate(
     "Boulder-Leap-2024", "CO", "USA", "724699", 40.0, -105.25, -7.0, 1655.0, 2024,
-    true, 11.5, 13.2, 6.8, 7.5, 0.84, 270.0, 3.6, 1.0, -2.0, "Clean-room synthetic 8784h leap-year EPW climate (LeapYearObserved=Yes, Feb 29 included)",
+    true, 11.5, 13.2, 6.8, 11.5, 0.84, 270.0, 3.2, 1.0, -2.0, "Clean-room synthetic 8784h leap-year EPW climate (LeapYearObserved=Yes, Feb 29 included)",
   )
 }
 
