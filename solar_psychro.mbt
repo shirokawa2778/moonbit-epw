@@ -87,8 +87,17 @@ pub fn compute_solar_position(
   let hour_angle_rad = hour_angle_deg * DEG_TO_RAD
 
   let lat_rad = latitude_deg * DEG_TO_RAD
-  let raw_cos_z = @math.sin(lat_rad) * @math.sin(decl_rad) +
-    @math.cos(lat_rad) * @math.cos(decl_rad) * @math.cos(hour_angle_rad)
+  let sin_lat = @math.sin(lat_rad)
+  let cos_lat = @math.cos(lat_rad)
+  let sin_dec = @math.sin(decl_rad)
+  let cos_dec = @math.cos(decl_rad)
+  let sin_ha = @math.sin(hour_angle_rad)
+  let cos_ha = @math.cos(hour_angle_rad)
+
+  // Exact topocentric East-North-Up (ENU) solar unit vector (singularity-free worldwide)
+  let sun_e = -cos_dec * sin_ha
+  let sun_n = cos_lat * sin_dec - sin_lat * cos_dec * cos_ha
+  let raw_cos_z = sin_lat * sin_dec + cos_lat * cos_dec * cos_ha
   let cos_z = if raw_cos_z > 1.0 {
     1.0
   } else if raw_cos_z < -1.0 {
@@ -98,6 +107,22 @@ pub fn compute_solar_position(
   }
   let zenith_deg = @math.acos(cos_z) * RAD_TO_DEG
   let altitude_deg = 90.0 - zenith_deg
+  let az_raw = if sun_e.abs() < 1.0e-15 && sun_n.abs() < 1.0e-15 {
+    if latitude_deg >= 0.0 {
+      180.0
+    } else {
+      0.0
+    }
+  } else {
+    @math.atan2(sun_e, sun_n) * RAD_TO_DEG
+  }
+  let azimuth_deg = if az_raw < 0.0 {
+    az_raw + 360.0
+  } else if az_raw >= 360.0 {
+    az_raw - 360.0
+  } else {
+    az_raw
+  }
 
   let e0 = 1.000110 +
     0.034221 * cos_g +
@@ -116,6 +141,7 @@ pub fn compute_solar_position(
     cos_zenith: cos_z,
     zenith_deg,
     altitude_deg,
+    azimuth_deg,
     extraterrestrial_dir_w_m2: ext_dir,
     extraterrestrial_hor_w_m2: ext_hor,
   }
@@ -215,9 +241,132 @@ pub fn humidity_ratio(
 }
 
 ///|
+/// Compute tilted-surface Plane-of-Array (POA) solar irradiance (`Wh/m²`) for a collector with
+/// `tilt_deg` (`0..180°`, `0=horizontal`, `90=vertical facade`) and `surface_azimuth_deg`
+/// (`0=N, 90=E, 180=S, 270=W`) using either Liu-Jordan (`Isotropic`) or Hay-Davies (`HayDavies`).
+pub fn compute_poa_irradiance(
+  sp : SolarPosition,
+  ghi_wh_m2 : Double,
+  dni_wh_m2 : Double,
+  dhi_wh_m2 : Double,
+  tilt_deg : Double,
+  surface_azimuth_deg : Double,
+  albedo~ : Double = 0.2,
+  model~ : PoaModel = HayDavies,
+) -> PoaIrradiance {
+  let beta = tilt_deg * DEG_TO_RAD
+  let gamma = surface_azimuth_deg * DEG_TO_RAD
+  let sin_b = @math.sin(beta)
+  let cos_b = @math.cos(beta)
+  let sin_z_sq = 1.0 - sp.cos_zenith * sp.cos_zenith
+  let sin_z = if sin_z_sq > 0.0 { sin_z_sq.sqrt() } else { 0.0 }
+  let az_rad = sp.azimuth_deg * DEG_TO_RAD
+
+  // Exact ENU dot product: s · n = cos(z)*cos(beta) + sin(z)*sin(beta)*cos(az_sun - az_surf)
+  let raw_cos_aoi = sp.cos_zenith * cos_b +
+    sin_z * sin_b * @math.cos(az_rad - gamma)
+  let cos_aoi = if raw_cos_aoi > 1.0 {
+    1.0
+  } else if raw_cos_aoi < -1.0 {
+    -1.0
+  } else {
+    raw_cos_aoi
+  }
+  let aoi_deg = @math.acos(cos_aoi) * RAD_TO_DEG
+
+  let ghi = if ghi_wh_m2 > 0.0 && !is_missing_rad(ghi_wh_m2) {
+    ghi_wh_m2
+  } else {
+    0.0
+  }
+  let dni = if dni_wh_m2 > 0.0 && !is_missing_rad(dni_wh_m2) {
+    dni_wh_m2
+  } else {
+    0.0
+  }
+  let dhi = if dhi_wh_m2 > 0.0 && !is_missing_rad(dhi_wh_m2) {
+    dhi_wh_m2
+  } else {
+    0.0
+  }
+  let rho = if albedo < 0.0 { 0.0 } else if albedo > 1.0 { 1.0 } else { albedo }
+
+  let poa_beam = if sp.cos_zenith > 0.0 && cos_aoi > 0.0 {
+    dni * cos_aoi
+  } else {
+    0.0
+  }
+  let iso_factor = 0.5 * (1.0 + cos_b)
+  let poa_sky_diffuse = match model {
+    Isotropic => dhi * iso_factor
+    HayDavies =>
+      if sp.cos_zenith <= 0.0 || sp.extraterrestrial_dir_w_m2 <= 1.0e-9 {
+        dhi * iso_factor
+      } else {
+        let ai_raw = dni / sp.extraterrestrial_dir_w_m2
+        let ai = if ai_raw < 0.0 {
+          0.0
+        } else if ai_raw > 1.0 {
+          1.0
+        } else {
+          ai_raw
+        }
+        let cos_z_eff = if sp.cos_zenith > 0.087 {
+          sp.cos_zenith
+        } else {
+          0.087
+        }
+        let rb = if cos_aoi > 0.0 { cos_aoi / cos_z_eff } else { 0.0 }
+        dhi * (ai * rb + (1.0 - ai) * iso_factor)
+      }
+  }
+  let poa_ground_diffuse = ghi * rho * 0.5 * (1.0 - cos_b)
+  let poa_total = poa_beam + poa_sky_diffuse + poa_ground_diffuse
+
+  {
+    aoi_deg,
+    cos_aoi,
+    poa_beam_wh_m2: poa_beam,
+    poa_sky_diffuse_wh_m2: poa_sky_diffuse,
+    poa_ground_diffuse_wh_m2: poa_ground_diffuse,
+    poa_total_wh_m2: poa_total,
+  }
+}
+
+///|
 /// Moist-air specific enthalpy `h` (`kJ/kg_dry_air`) per ASHRAE Fundamentals.
 pub fn moist_air_enthalpy_kj_kg(dry_bulb_c : Double, w : Double) -> Double {
   1.006 * dry_bulb_c + w * (2501.0 + 1.86 * dry_bulb_c)
+}
+
+///|
+/// Moist-air specific volume `v` (`m³/kg_dry_air`) per ASHRAE Fundamentals Ch. 1 (`R_da = 287.042 J/(kg·K)`).
+pub fn moist_air_specific_volume_m3_kg(
+  dry_bulb_c : Double,
+  w : Double,
+  pressure_pa : Double,
+) -> Double {
+  let p = if pressure_pa < 10000.0 || is_missing_pressure(pressure_pa) {
+    101325.0
+  } else {
+    pressure_pa
+  }
+  let t_k = dry_bulb_c + 273.15
+  let t_safe = if t_k < 50.0 { 50.0 } else { t_k }
+  let w_safe = if w < 0.0 { 0.0 } else { w }
+  287.042 * t_safe * (1.0 + 1.607858 * w_safe) / p
+}
+
+///|
+/// Moist-air density `rho` (`kg/m³`) = `(1 + W) / v` per ASHRAE Fundamentals Ch. 1.
+pub fn moist_air_density_kg_m3(
+  dry_bulb_c : Double,
+  w : Double,
+  pressure_pa : Double,
+) -> Double {
+  let w_safe = if w < 0.0 { 0.0 } else { w }
+  let v = moist_air_specific_volume_m3_kg(dry_bulb_c, w_safe, pressure_pa)
+  (1.0 + w_safe) / v
 }
 
 ///|
@@ -275,6 +424,8 @@ pub fn compute_psychro_state(
   let w = humidity_ratio(pv, p)
   let h = moist_air_enthalpy_kj_kg(dry_bulb_c, w)
   let wb = wet_bulb_temperature_c(dry_bulb_c, dp_eff, p)
+  let spec_vol = moist_air_specific_volume_m3_kg(dry_bulb_c, w, p)
+  let rho = (1.0 + w) / spec_vol
   {
     dry_bulb_c,
     dew_point_c: dp_eff,
@@ -284,5 +435,7 @@ pub fn compute_psychro_state(
     vapor_pressure_pa: pv,
     humidity_ratio_kg_kg: w,
     enthalpy_kj_kg: h,
+    specific_volume_m3_kg: spec_vol,
+    air_density_kg_m3: rho,
   }
 }

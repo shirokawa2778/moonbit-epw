@@ -78,6 +78,12 @@ def main() -> int:
             assert 0.4 < payload["max_kt"] < 1.1
             assert payload["unit_drift"] < 1e-12
             assert payload["enthalpy_cooling_hours"] > 0.0
+            assert payload["annual_poa_40s_kwh_m2"] > payload["annual_ghi_kwh_m2"]
+            assert payload["poa_gain_pct"] > 5.0
+            assert 0.9 < payload["mean_air_density_kg_m3"] < 1.15
+            assert payload["mean_wind_power_w_m2"] > 10.0
+            assert payload["csv_len"] > 900_000
+            assert len(payload["csv_sha256"]) == 64
             assert payload["future_diff_exceeded"] is True
             assert len(payload["sha256"]) == 64
             assert payload["climate_svg_len"] > 3000
@@ -86,7 +92,8 @@ def main() -> int:
             results[target] = payload
             print(
                 f"  PASS public_consumer [{target:7s}] | ghi={payload['annual_ghi_kwh_m2']:.2f}kWh/m2 "
-                f"| hdd={payload['hdd_hourly']:.2f} | sha256={payload['sha256'][:16]} "
+                f"| poa40S={payload['annual_poa_40s_kwh_m2']:.2f}kWh/m2 (+{payload['poa_gain_pct']:.1f}%) "
+                f"| wpd={payload['mean_wind_power_w_m2']:.1f}W/m2 | sha256={payload['sha256'][:16]} "
                 f"| html={payload['html_len']}B"
             )
 
@@ -103,6 +110,8 @@ def main() -> int:
                 "adaptive_80_hours",
                 "future_diff_exceeded",
                 "sha256",
+                "csv_len",
+                "csv_sha256",
             ):
                 assert cur[k] == base[k], f"Cross-backend mismatch on {k}: js={base[k]} vs {t}={cur[k]}"
             for fk in (
@@ -110,6 +119,10 @@ def main() -> int:
                 "max_kt",
                 "unit_drift",
                 "annual_ghi_kwh_m2",
+                "annual_poa_40s_kwh_m2",
+                "poa_gain_pct",
+                "mean_air_density_kg_m3",
+                "mean_wind_power_w_m2",
                 "hdd_hourly",
                 "cdd_hourly",
                 "annual_hdh",

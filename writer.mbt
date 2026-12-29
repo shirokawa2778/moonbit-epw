@@ -217,3 +217,198 @@ pub fn serialize_epw(doc : EpwDocument) -> String {
 
   sb.to_string()
 }
+
+///|
+fn write_pad2(sb : StringBuilder, n : Int32) -> Unit {
+  if n >= 0 && n < 10 {
+    sb.write_char('0')
+  }
+  sb.write_string(n.to_string())
+}
+
+///|
+fn write_pad4(sb : StringBuilder, n : Int32) -> Unit {
+  if n >= 0 && n < 10 {
+    sb.write_string("000")
+  } else if n >= 0 && n < 100 {
+    sb.write_string("00")
+  } else if n >= 0 && n < 1000 {
+    sb.write_char('0')
+  }
+  sb.write_string(n.to_string())
+}
+
+///|
+fn fmt_csv_fixed(x : Double, decimals : Int32) -> String {
+  if x.is_nan() || x.is_inf() {
+    return "0.0"
+  }
+  let d = if decimals < 0 { 0 } else if decimals > 6 { 6 } else { decimals }
+  let iscale : Int64 = match d {
+    0 => 1L
+    1 => 10L
+    2 => 100L
+    3 => 1000L
+    4 => 10000L
+    5 => 100000L
+    _ => 1000000L
+  }
+  let neg = x < 0.0
+  let scaled = (x.abs() * iscale.to_double() + 0.5).floor().to_int64()
+  let int_part = scaled / iscale
+  let frac_part = scaled % iscale
+  let sb = StringBuilder(capacity=24)
+  if neg && scaled > 0L {
+    sb.write_char('-')
+  }
+  sb.write_string(int_part.to_string())
+  if d > 0 {
+    sb.write_char('.')
+    let fs = frac_part.to_string()
+    let pad = d - fs.length()
+    for _ in 0..<pad {
+      sb.write_char('0')
+    }
+    sb.write_string(fs)
+  }
+  sb.to_string()
+}
+
+///|
+/// Export an `EpwDocument` into a clean, analysis-ready hourly CSV table containing derived
+/// psychrometrics (wet-bulb, humidity ratio, enthalpy, moist-air density), solar geometry
+/// (altitude, azimuth), wind power density, and optional tilted Plane-of-Array (POA) irradiance.
+/// Derived columns use deterministic fixed-precision decimal formatting for byte-identical output
+/// across JavaScript, Wasm-GC, and Native backends.
+pub fn export_hourly_csv(
+  doc : EpwDocument,
+  tilt_deg? : Double,
+  surface_azimuth_deg~ : Double = 180.0,
+  default_albedo~ : Double = 0.2,
+  model~ : PoaModel = HayDavies,
+) -> String {
+  let include_poa = match tilt_deg {
+    Some(_) => true
+    None => false
+  }
+  let beta = match tilt_deg {
+    Some(v) => v
+    None => 0.0
+  }
+  let est_cap = 256 +
+    doc.records.length() * (if include_poa { 180 } else { 140 })
+  let sb = StringBuilder(capacity=est_cap)
+  sb.write_string(
+    "timestamp,dry_bulb_c,dew_point_c,wet_bulb_c,rel_humidity_pct,pressure_pa,humidity_ratio_kg_kg,enthalpy_kj_kg,air_density_kg_m3,solar_altitude_deg,solar_azimuth_deg,ghi_wh_m2,dni_wh_m2,dhi_wh_m2,wind_dir_deg,wind_speed_ms,wind_power_w_m2",
+  )
+  if include_poa {
+    sb.write_string(
+      ",poa_total_wh_m2,poa_beam_wh_m2,poa_diffuse_wh_m2,poa_ground_wh_m2",
+    )
+  }
+  sb.write_char('\n')
+
+  let p_isa = isa_standard_pressure_pa(doc.location.elevation_m)
+  for i in 0..<doc.records.length() {
+    let r = doc.records[i]
+    write_pad4(sb, r.year)
+    sb.write_char('-')
+    write_pad2(sb, r.month)
+    sb.write_char('-')
+    write_pad2(sb, r.day)
+    sb.write_char('T')
+    write_pad2(sb, r.hour)
+    sb.write_char(':')
+    write_pad2(sb, r.minute)
+
+    let db = if is_missing_temp(r.dry_bulb_c) { 15.0 } else { r.dry_bulb_c }
+    let dp = if !is_missing_temp(r.dew_point_c) {
+      if r.dew_point_c > db {
+        db
+      } else {
+        r.dew_point_c
+      }
+    } else if !is_missing_rh(r.rel_humidity_pct) {
+      dew_point_from_db_rh(db, r.rel_humidity_pct)
+    } else {
+      db - 5.0
+    }
+    let p = if is_missing_pressure(r.atmos_pressure_pa) {
+      p_isa
+    } else {
+      r.atmos_pressure_pa
+    }
+    let ps = compute_psychro_state(db, dp, p)
+    let sp = solar_position_for_record(doc, r)
+    let ws_eff = if !is_missing_wind_speed(r.wind_speed_ms) &&
+      r.wind_speed_ms >= 0.0 {
+      r.wind_speed_ms
+    } else {
+      0.0
+    }
+    let wpd = 0.5 * ps.air_density_kg_m3 * ws_eff * ws_eff * ws_eff
+
+    sb.write_char(',')
+    sb.write_string(r.dry_bulb_c.to_string())
+    sb.write_char(',')
+    sb.write_string(r.dew_point_c.to_string())
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(ps.wet_bulb_c, 4))
+    sb.write_char(',')
+    sb.write_string(r.rel_humidity_pct.to_string())
+    sb.write_char(',')
+    sb.write_string(r.atmos_pressure_pa.to_string())
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(ps.humidity_ratio_kg_kg, 6))
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(ps.enthalpy_kj_kg, 4))
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(ps.air_density_kg_m3, 5))
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(sp.altitude_deg, 4))
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(sp.azimuth_deg, 4))
+    sb.write_char(',')
+    sb.write_string(r.ghi_wh_m2.to_string())
+    sb.write_char(',')
+    sb.write_string(r.dni_wh_m2.to_string())
+    sb.write_char(',')
+    sb.write_string(r.dhi_wh_m2.to_string())
+    sb.write_char(',')
+    sb.write_string(r.wind_dir_deg.to_string())
+    sb.write_char(',')
+    sb.write_string(r.wind_speed_ms.to_string())
+    sb.write_char(',')
+    sb.write_string(fmt_csv_fixed(wpd, 4))
+
+    if include_poa {
+      let alb = if !is_missing_albedo(r.albedo) &&
+        r.albedo >= 0.0 &&
+        r.albedo <= 1.0 {
+        r.albedo
+      } else {
+        default_albedo
+      }
+      let poa = compute_poa_irradiance(
+        sp,
+        r.ghi_wh_m2,
+        r.dni_wh_m2,
+        r.dhi_wh_m2,
+        beta,
+        surface_azimuth_deg,
+        albedo=alb,
+        model~,
+      )
+      sb.write_char(',')
+      sb.write_string(fmt_csv_fixed(poa.poa_total_wh_m2, 3))
+      sb.write_char(',')
+      sb.write_string(fmt_csv_fixed(poa.poa_beam_wh_m2, 3))
+      sb.write_char(',')
+      sb.write_string(fmt_csv_fixed(poa.poa_sky_diffuse_wh_m2, 3))
+      sb.write_char(',')
+      sb.write_string(fmt_csv_fixed(poa.poa_ground_diffuse_wh_m2, 3))
+    }
+    sb.write_char('\n')
+  }
+  sb.to_string()
+}

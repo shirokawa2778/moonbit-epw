@@ -533,3 +533,394 @@ test "8784-hour leap-year EPW UTF-16 LE BOM bytes round-trip, enthalpy loads, an
   assert_eq(cert.expected_record_count, 8784)
   assert_eq(cert.clearness_index_violations, 0)
 }
+
+///|
+test "DOE legacy 33-col IWEC/TMY2 rows and blank col 34-35 default cleanly to official missing sentinels" {
+  let hdr = "LOCATION,Legacy-IWEC,ST,GBR,IWEC,037760,51.15,-0.18,0.0,62.0\n" +
+    "DESIGN CONDITIONS,0\nTYPICAL/EXTREME PERIODS,0\nGROUND TEMPERATURES,0\n" +
+    "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0\nCOMMENTS 1,Legacy 33-col & blank precip cols\nCOMMENTS 2,\n" +
+    "DATA PERIODS,1,1,Data,Mon,1/1,1/1\n"
+  // 33 columns (cols 34 & 35 omitted as permitted in pre-v1.3 IWEC/TMY2 files)
+  let row33 = "1988,1,1,1,60,?9?9?9,4.2,2.1,86,100800,0,0,280,0,0,0,0,0,0,0,210,3.5,8,8,12.0,1500,9,999999999,10.0,.100,0,88,0.2\n"
+  // 35 columns with blank cols 34 and 35 (common in DOE TMY3 exports)
+  let row35_blank = "1988,1,1,2,60,?9?9?9,4.0,2.0,87,100820,0,0,278,0,0,0,0,0,0,0,215,3.1,8,8,12.0,1500,9,999999999,10.0,.100,0,88,0.2,,\n"
+  let doc = @epw.parse_epw(hdr + row33 + row35_blank).unwrap()
+  assert_eq(doc.records.length(), 2)
+  assert_true(@epw.is_missing_liquid_precip(doc.records[0].liquid_precip_mm))
+  assert_true(
+    @epw.is_missing_liquid_precip_hr(doc.records[0].liquid_precip_qty_hr),
+  )
+  assert_true(@epw.is_missing_liquid_precip(doc.records[1].liquid_precip_mm))
+  assert_true(
+    @epw.is_missing_liquid_precip_hr(doc.records[1].liquid_precip_qty_hr),
+  )
+  // Corrupt non-blank token in col 35 still fails closed with exact field & line
+  let row35_bad = "1988,1,1,3,60,?9?9?9,4.0,2.0,87,100820,0,0,278,0,0,0,0,0,0,0,215,3.1,8,8,12.0,1500,9,999999999,10.0,.100,0,88,0.2,0.0,BAD\n"
+  match @epw.parse_epw(hdr + row35_bad) {
+    Err(@epw.EpwError::InvalidNumber(9, "liquid_precip_qty_hr", "BAD")) => ()
+    other =>
+      fail(
+        "Expected InvalidNumber on corrupt col 35, got " +
+        ToJson::to_json(other).stringify(),
+      )
+  }
+}
+
+///|
+test "multi-year DOE TMY3 record years (distinct years per month) pass parser and chronological audit" {
+  let base = @epw.fixture_temperate_tmy()
+  // Real DOE TMY3 files assemble 12 months from different historical years (1978..2004)
+  let month_years : FixedArray[Int32] = [
+    1982, 1996, 1978, 2001, 1989, 1994, 2003, 1985, 1999, 1991, 2004, 1987,
+  ]
+  let recs : Array[@epw.EpwRecord] = Array(capacity=base.records.length())
+  for i in 0..<base.records.length() {
+    let r = base.records[i]
+    recs.push({ ..r, year: month_years[r.month - 1], })
+  }
+  let tmy3 : @epw.EpwDocument = { ..base, records: recs, }
+  let reparsed = @epw.parse_epw(@epw.serialize_epw(tmy3)).unwrap()
+  assert_eq(reparsed, tmy3)
+  let cert = @epw.audit_epw(reparsed)
+  assert_true(cert.certified)
+  assert_eq(cert.chronological_breaks, 0)
+}
+
+///|
+test "fractional timezones (+5.5 India, +5.75 Nepal) and sub-sea-level elevation (-86 m Death Valley)" {
+  let hdr = "LOCATION,DeathValley-Ref,CA,USA,TMY3,723805,36.46,-116.87,-8.0,-86.0\n" +
+    "DESIGN CONDITIONS,0\nTYPICAL/EXTREME PERIODS,0\nGROUND TEMPERATURES,0\n" +
+    "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0\nCOMMENTS 1,Below sea level\nCOMMENTS 2,\n" +
+    "DATA PERIODS,1,1,Data,Mon,7/1,7/1\n" +
+    "2023,7,1,13,60,?9,47.0,6.0,8.0,102300,1200,1320,450,950,820,160,95000,78000,17000,3200,180,4.0,0,0,16,77777,9,999999999,12,0.08,0,88,0.25,0,1\n"
+  let dv = @epw.parse_epw(hdr).unwrap()
+  assert_true((dv.location.elevation_m + 86.0).abs() < 1.0e-12)
+  // ISA barometric pressure below sea level exceeds 101325 Pa
+  assert_true(@epw.isa_standard_pressure_pa(-86.0) > 102000.0)
+
+  let delhi_hdr = "LOCATION,NewDelhi-Ref,DL,IND,ISHRAE,421820,28.58,77.20,5.5,216.0\n" +
+    "DESIGN CONDITIONS,0\nTYPICAL/EXTREME PERIODS,0\nGROUND TEMPERATURES,0\n" +
+    "HOLIDAYS/DAYLIGHT SAVINGS,No,0,0,0\nCOMMENTS 1,UTC+5.5\nCOMMENTS 2,\n" +
+    "DATA PERIODS,1,1,Data,Mon,3/21,3/21\n" +
+    "2023,3,21,13,60,?9,30.0,14.0,38.0,98700,1150,1360,380,820,690,150,82000,66000,16000,2600,270,2.5,1,0,16,77777,9,999999999,18,0.12,0,88,0.2,0,1\n"
+  let delhi = @epw.parse_epw(delhi_hdr).unwrap()
+  assert_true((delhi.location.time_zone_hr - 5.5).abs() < 1.0e-12)
+  let sp = @epw.solar_position_for_record(delhi, delhi.records[0])
+  assert_true(sp.altitude_deg > 55.0)
+  assert_true(sp.azimuth_deg > 160.0 && sp.azimuth_deg < 210.0)
+}
+
+///|
+test "negative-control audit tamper: nighttime GHI spike caught even when DNI is missing (9999)" {
+  let base = @epw.fixture_temperate_tmy()
+  let recs : Array[@epw.EpwRecord] = Array(capacity=base.records.length())
+  for i in 0..<base.records.length() {
+    if i == 1 {
+      // Jan 1 hour 2 (deep night): mask DNI with missing sentinel 9999 while injecting GHI = 350 Wh/m2
+      recs.push({
+        ..base.records[i],
+        ghi_wh_m2: 350.0,
+        dni_wh_m2: @epw.EPW_MISSING_RAD_WH_M2,
+      })
+    } else {
+      recs.push(base.records[i])
+    }
+  }
+  let cert = @epw.audit_epw({ ..base, records: recs, })
+  assert_eq(cert.certified, false)
+  assert_eq(cert.nighttime_rad_violations, 1)
+}
+
+///|
+test "ENU solar azimuth angle worldwide: Northern noon South, Southern noon North, morning East, afternoon West, Arctic 360 sweep" {
+  // Boulder (+40N) on equinox (Mar 21): morning ~East (90), noon ~South (180), afternoon ~West (270)
+  let am = @epw.compute_solar_position(3, 21, 9, 60, 40.0, -105.0, -7.0, false)
+  let noon = @epw.compute_solar_position(
+    3, 21, 13, 60, 40.0, -105.0, -7.0, false,
+  )
+  let pm = @epw.compute_solar_position(3, 21, 17, 60, 40.0, -105.0, -7.0, false)
+  assert_true(am.azimuth_deg > 80.0 && am.azimuth_deg < 130.0)
+  assert_true((noon.azimuth_deg - 180.0).abs() < 15.0)
+  assert_true(pm.azimuth_deg > 230.0 && pm.azimuth_deg < 280.0)
+
+  // Sydney (-33.87S) on equinox noon: sun is due North (~0/360 deg)
+  let syd_noon = @epw.compute_solar_position(
+    3, 21, 13, 60, -33.87, 150.0, 10.0, false,
+  )
+  assert_true(syd_noon.azimuth_deg < 15.0 || syd_noon.azimuth_deg > 345.0)
+
+  // Tromso (+69.65N) on June 21 polar day: azimuth stays in [0, 360) with zero NaN across all 24h
+  let mut has_north_quadrant = false
+  let mut has_south_quadrant = false
+  for hr in 1..<=24 {
+    let sp = @epw.compute_solar_position(
+      6, 21, hr, 60, 69.65, 18.96, 1.0, false,
+    )
+    assert_true(
+      !sp.azimuth_deg.is_nan() &&
+      sp.azimuth_deg >= 0.0 &&
+      sp.azimuth_deg < 360.0,
+    )
+    if sp.azimuth_deg < 30.0 || sp.azimuth_deg > 330.0 {
+      has_north_quadrant = true
+    }
+    if sp.azimuth_deg > 150.0 && sp.azimuth_deg < 210.0 {
+      has_south_quadrant = true
+    }
+  }
+  assert_true(has_north_quadrant && has_south_quadrant)
+}
+
+///|
+test "POA horizontal invariance: tilt=0 deg recovers DHI + DNI*cos(theta_z) to < 1e-12 under both models" {
+  let sp = @epw.compute_solar_position(
+    6, 21, 13, 60, 40.0, -105.25, -7.0, false,
+  )
+  let dni = 780.0
+  let dhi = 140.0
+  let ghi = dhi + dni * sp.cos_zenith
+  let p_iso = @epw.compute_poa_irradiance(
+    sp,
+    ghi,
+    dni,
+    dhi,
+    0.0,
+    180.0,
+    albedo=0.25,
+    model=@epw.PoaModel::Isotropic,
+  )
+  let p_hd = @epw.compute_poa_irradiance(
+    sp,
+    ghi,
+    dni,
+    dhi,
+    0.0,
+    180.0,
+    albedo=0.25,
+    model=@epw.PoaModel::HayDavies,
+  )
+  assert_true((p_iso.poa_total_wh_m2 - ghi).abs() < 1.0e-12)
+  assert_true((p_hd.poa_total_wh_m2 - ghi).abs() < 1.0e-12)
+  assert_eq(p_iso.poa_ground_diffuse_wh_m2, 0.0)
+  assert_eq(p_hd.poa_ground_diffuse_wh_m2, 0.0)
+  assert_true((p_iso.aoi_deg - sp.zenith_deg).abs() < 1.0e-12)
+}
+
+///|
+test "POA hemisphere orientation symmetry: Boulder prefers South-facing, Sydney prefers North-facing" {
+  let boulder = @epw.fixture_temperate_tmy()
+  let b_south = @epw.compute_tilted_solar_summary(
+    boulder,
+    tilt_deg=40.0,
+    surface_azimuth_deg=180.0,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  let b_north = @epw.compute_tilted_solar_summary(
+    boulder,
+    tilt_deg=40.0,
+    surface_azimuth_deg=0.0,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  assert_true(b_south.annual_poa_total_kwh_m2 > b_south.annual_ghi_kwh_m2)
+  assert_true(
+    b_south.annual_poa_total_kwh_m2 > b_north.annual_poa_total_kwh_m2 * 1.5,
+  )
+  assert_true(b_south.transposition_gain_pct > 5.0)
+  assert_true(b_north.transposition_gain_pct < -20.0)
+
+  // Southern Hemisphere Sydney (-33.87S): North-facing (az=0) strongly beats South-facing (az=180)
+  let sydney = @epw.fixture_southern_temperate_tmy()
+  let s_north = @epw.compute_tilted_solar_summary(
+    sydney,
+    tilt_deg=34.0,
+    surface_azimuth_deg=0.0,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  let s_south = @epw.compute_tilted_solar_summary(
+    sydney,
+    tilt_deg=34.0,
+    surface_azimuth_deg=180.0,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  assert_true(s_north.annual_poa_total_kwh_m2 > s_north.annual_ghi_kwh_m2)
+  assert_true(
+    s_north.annual_poa_total_kwh_m2 > s_south.annual_poa_total_kwh_m2 * 1.4,
+  )
+
+  // Monthly totals sum strictly to annual POA components
+  let mut sum_tot = 0.0
+  for m in 0..<12 {
+    sum_tot = sum_tot + b_south.monthly[m].poa_total_kwh_m2
+  }
+  assert_true((sum_tot - b_south.annual_poa_total_kwh_m2).abs() < 1.0e-11)
+  assert_true(
+    (b_south.annual_poa_total_kwh_m2 -
+    (
+      b_south.annual_poa_beam_kwh_m2 +
+      b_south.annual_poa_diffuse_kwh_m2 +
+      b_south.annual_poa_ground_kwh_m2
+    )).abs() <
+    1.0e-11,
+  )
+}
+
+///|
+test "POA vertical facade backside clipping, Hay-Davies vs Isotropic, and invalid parameter fail-closed" {
+  let doc = @epw.fixture_hot_arid_tmy()
+  // Vertical 90-deg facade receives exact ground reflection 0.5 * rho * GHI and non-negative beam
+  let v_south = @epw.compute_tilted_solar_summary(
+    doc,
+    tilt_deg=90.0,
+    surface_azimuth_deg=180.0,
+    default_albedo=0.2,
+    use_record_albedo=false,
+    model=@epw.PoaModel::Isotropic,
+  ).unwrap()
+  assert_true(
+    (v_south.annual_poa_ground_kwh_m2 - 0.1 * v_south.annual_ghi_kwh_m2).abs() <
+    1.0e-10,
+  )
+  assert_true(v_south.annual_poa_beam_kwh_m2 >= 0.0)
+
+  // Invalid tilt / azimuth / albedo fail closed with InvalidParameter
+  assert_true(
+    @epw.compute_tilted_solar_summary(doc, tilt_deg=-1.0)
+    is Err(@epw.EpwError::InvalidParameter(_)),
+  )
+  assert_true(
+    @epw.compute_tilted_solar_summary(doc, surface_azimuth_deg=400.0)
+    is Err(@epw.EpwError::InvalidParameter(_)),
+  )
+  assert_true(
+    @epw.compute_tilted_solar_summary(doc, default_albedo=1.5)
+    is Err(@epw.EpwError::InvalidParameter(_)),
+  )
+}
+
+///|
+test "ASHRAE Ch. 1 moist-air specific volume & density vs ISA sea level (1.225 kg/m3) and altitude drop" {
+  // Dry air at 15 C, 101325 Pa: rho = 101325 / (287.042 * 288.15) = 1.2250 kg/m^3
+  let v_std = @epw.moist_air_specific_volume_m3_kg(15.0, 0.0, 101325.0)
+  let rho_std = @epw.moist_air_density_kg_m3(15.0, 0.0, 101325.0)
+  assert_true((rho_std - 1.2250).abs() < 5.0e-4)
+  assert_true((v_std * rho_std - 1.0).abs() < 1.0e-12)
+
+  // Humid air is less dense than dry air at identical T & P (water vapor MW 18 < dry air MW 29)
+  let rho_humid = @epw.moist_air_density_kg_m3(30.0, 0.020, 101325.0)
+  let rho_dry30 = @epw.moist_air_density_kg_m3(30.0, 0.0, 101325.0)
+  assert_true(rho_humid < rho_dry30)
+
+  // PsychroState exposes specific_volume_m3_kg and air_density_kg_m3 consistently
+  let ps = @epw.compute_psychro_state(25.0, 15.0, 101325.0)
+  assert_true(
+    (ps.air_density_kg_m3 -
+    (1.0 + ps.humidity_ratio_kg_kg) / ps.specific_volume_m3_kg).abs() <
+    1.0e-12,
+  )
+}
+
+///|
+test "air-density-corrected wind power density (0.5*rho*v^3) conservation and altitude ordering" {
+  let boulder = @epw.compute_wind_power_density(@epw.fixture_temperate_tmy()).unwrap()
+  let fairbanks = @epw.compute_wind_power_density(
+    @epw.fixture_cold_subarctic_tmy(),
+  ).unwrap()
+  assert_eq(boulder.valid_hours, 8760)
+  assert_eq(fairbanks.valid_hours, 8760)
+  // Cold near-sea-level Fairbanks (138 m, -2.4C) has much denser air than high-altitude Boulder (1655 m, 11.5C)
+  assert_true(
+    fairbanks.mean_air_density_kg_m3 > boulder.mean_air_density_kg_m3 + 0.2,
+  )
+  assert_true(boulder.nrel_wind_class >= 1 && boulder.nrel_wind_class <= 7)
+  // Monthly wind energy sums strictly to annual wind energy
+  let mut m_kwh = 0.0
+  for m in 0..<12 {
+    m_kwh = m_kwh + boulder.monthly[m].wind_energy_kwh_m2
+  }
+  assert_true((m_kwh - boulder.annual_wind_energy_kwh_m2).abs() < 1.0e-11)
+  assert_true(
+    (boulder.annual_wind_energy_kwh_m2 -
+    boulder.mean_wind_power_density_w_m2 * 8760.0 / 1000.0).abs() <
+    1.0e-10,
+  )
+}
+
+///|
+test "export_hourly_csv produces exact 17-column standard and 21-column POA tables" {
+  let doc = @epw.parse_epw(sample_rich_epw).unwrap()
+  let csv17 = @epw.export_hourly_csv(doc)
+  let lines17 : Array[String] = []
+  for part in csv17.split("\n") {
+    let s = part.to_owned()
+    if s.length() > 0 {
+      lines17.push(s)
+    }
+  }
+  assert_eq(lines17.length(), 3)
+  assert_true(
+    lines17[0] ==
+    "timestamp,dry_bulb_c,dew_point_c,wet_bulb_c,rel_humidity_pct,pressure_pa,humidity_ratio_kg_kg,enthalpy_kj_kg,air_density_kg_m3,solar_altitude_deg,solar_azimuth_deg,ghi_wh_m2,dni_wh_m2,dhi_wh_m2,wind_dir_deg,wind_speed_ms,wind_power_w_m2",
+  )
+  assert_true(lines17[1].has_prefix("2023-01-01T01:60,"))
+
+  let csv21 = @epw.export_hourly_csv(
+    doc,
+    tilt_deg=35.0,
+    surface_azimuth_deg=180.0,
+  )
+  assert_true(
+    csv21.has_prefix(
+      "timestamp,dry_bulb_c,dew_point_c,wet_bulb_c,rel_humidity_pct,pressure_pa,humidity_ratio_kg_kg,enthalpy_kj_kg,air_density_kg_m3,solar_altitude_deg,solar_azimuth_deg,ghi_wh_m2,dni_wh_m2,dhi_wh_m2,wind_dir_deg,wind_speed_ms,wind_power_w_m2,poa_total_wh_m2,poa_beam_wh_m2,poa_diffuse_wh_m2,poa_ground_wh_m2\n",
+    ),
+  )
+}
+
+///|
+test "compute_wind_power_density fails closed when all wind speeds are missing (999)" {
+  let base = @epw.parse_epw(sample_rich_epw).unwrap()
+  let recs : Array[@epw.EpwRecord] = []
+  for i in 0..<base.records.length() {
+    recs.push({
+      ..base.records[i],
+      wind_speed_ms: @epw.EPW_MISSING_WIND_SPEED_MS,
+    })
+  }
+  assert_true(
+    @epw.compute_wind_power_density({ ..base, records: recs, })
+    is Err(@epw.EpwError::InvalidParameter(_)),
+  )
+}
+
+///|
+test "POA model preserves albedo linear scaling and Hay-Davies exceeds Isotropic on equator-facing tilt" {
+  let doc = @epw.fixture_temperate_tmy()
+  let hd = @epw.compute_tilted_solar_summary(
+    doc,
+    tilt_deg=45.0,
+    surface_azimuth_deg=180.0,
+    default_albedo=0.2,
+    use_record_albedo=false,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  let iso = @epw.compute_tilted_solar_summary(
+    doc,
+    tilt_deg=45.0,
+    surface_azimuth_deg=180.0,
+    default_albedo=0.2,
+    use_record_albedo=false,
+    model=@epw.PoaModel::Isotropic,
+  ).unwrap()
+  assert_true(hd.annual_poa_diffuse_kwh_m2 > iso.annual_poa_diffuse_kwh_m2)
+  let snow = @epw.compute_tilted_solar_summary(
+    doc,
+    tilt_deg=45.0,
+    surface_azimuth_deg=180.0,
+    default_albedo=0.7,
+    use_record_albedo=false,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  assert_true(
+    (snow.annual_poa_ground_kwh_m2 - 3.5 * hd.annual_poa_ground_kwh_m2).abs() <
+    1.0e-10,
+  )
+}

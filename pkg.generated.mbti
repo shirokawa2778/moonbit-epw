@@ -63,6 +63,8 @@ pub fn compute_enthalpy_load_hours(EpwDocument, sensible_base_c? : Double, laten
 
 pub fn compute_hdd_cdd(EpwDocument, hdd_base_c? : Double, cdd_base_c? : Double, unit? : TempUnit) -> DegreeDaysReport
 
+pub fn compute_poa_irradiance(SolarPosition, Double, Double, Double, Double, Double, albedo? : Double, model? : PoaModel) -> PoaIrradiance
+
 pub fn compute_psychro_state(Double, Double, Double) -> PsychroState
 
 pub fn compute_solar_position(Int32, Int32, Int32, Int32, Double, Double, Double, Bool, records_per_hour? : Int32) -> SolarPosition
@@ -70,6 +72,10 @@ pub fn compute_solar_position(Int32, Int32, Int32, Int32, Double, Double, Double
 pub fn compute_solar_summary(EpwDocument) -> ClimateSummary
 
 pub fn compute_thermal_comfort(EpwDocument) -> ThermalComfortReport
+
+pub fn compute_tilted_solar_summary(EpwDocument, tilt_deg? : Double, surface_azimuth_deg? : Double, default_albedo? : Double, use_record_albedo? : Bool, model? : PoaModel) -> Result[TiltedSolarReport, EpwError]
+
+pub fn compute_wind_power_density(EpwDocument) -> Result[WindPowerReport, EpwError]
 
 pub fn compute_wind_rose(EpwDocument, calm_threshold_ms? : Double) -> Result[WindRoseReport, EpwError]
 
@@ -88,6 +94,8 @@ pub fn delta_f_to_c(Double) -> Double
 pub fn dew_point_from_db_rh(Double, Double) -> Double
 
 pub fn diff_epw(EpwDocument, EpwDocument, hdd_base_c? : Double, cdd_base_c? : Double, max_temp_delta_c? : Double, max_dd_delta? : Double, max_ghi_rel_diff? : Double, max_design_delta_c? : Double) -> Result[EpwDiffReport, EpwError]
+
+pub fn export_hourly_csv(EpwDocument, tilt_deg? : Double, surface_azimuth_deg? : Double, default_albedo? : Double, model? : PoaModel) -> String
 
 pub fn fahrenheit_to_celsius(Double) -> Double
 
@@ -151,7 +159,11 @@ pub fn is_missing_zenith_lum(Double) -> Bool
 
 pub fn isa_standard_pressure_pa(Double) -> Double
 
+pub fn moist_air_density_kg_m3(Double, Double, Double) -> Double
+
 pub fn moist_air_enthalpy_kj_kg(Double, Double) -> Double
+
+pub fn moist_air_specific_volume_m3_kg(Double, Double, Double) -> Double
 
 pub fn parse_epw(String) -> Result[EpwDocument, EpwError]
 
@@ -528,6 +540,44 @@ pub(all) struct MonthlyEnthalpyLoad {
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct MonthlyTiltedSolar {
+  month : Int32
+  record_count : Int32
+  ghi_kwh_m2 : Double
+  poa_total_kwh_m2 : Double
+  poa_beam_kwh_m2 : Double
+  poa_diffuse_kwh_m2 : Double
+  poa_ground_kwh_m2 : Double
+  max_poa_wh_m2 : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct MonthlyWindPower {
+  month : Int32
+  valid_hours : Int32
+  mean_air_density_kg_m3 : Double
+  mean_wind_speed_ms : Double
+  mean_wind_power_density_w_m2 : Double
+  wind_energy_kwh_m2 : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct PoaIrradiance {
+  aoi_deg : Double
+  cos_aoi : Double
+  poa_beam_wh_m2 : Double
+  poa_sky_diffuse_wh_m2 : Double
+  poa_ground_diffuse_wh_m2 : Double
+  poa_total_wh_m2 : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum PoaModel {
+  Isotropic
+  HayDavies
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct PsychroState {
   dry_bulb_c : Double
   dew_point_c : Double
@@ -537,6 +587,8 @@ pub(all) struct PsychroState {
   vapor_pressure_pa : Double
   humidity_ratio_kg_kg : Double
   enthalpy_kj_kg : Double
+  specific_volume_m3_kg : Double
+  air_density_kg_m3 : Double
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
@@ -549,6 +601,7 @@ pub(all) struct SolarPosition {
   cos_zenith : Double
   zenith_deg : Double
   altitude_deg : Double
+  azimuth_deg : Double
   extraterrestrial_dir_w_m2 : Double
   extraterrestrial_hor_w_m2 : Double
 }
@@ -574,6 +627,36 @@ pub(all) struct ThermalComfortReport {
   passive_solar_heating_hours : Int32
   active_heating_hours : Int32
   monthly : Array[MonthlyAdaptiveComfort]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct TiltedSolarReport {
+  tilt_deg : Double
+  surface_azimuth_deg : Double
+  default_albedo : Double
+  model : PoaModel
+  record_count : Int32
+  annual_ghi_kwh_m2 : Double
+  annual_poa_total_kwh_m2 : Double
+  annual_poa_beam_kwh_m2 : Double
+  annual_poa_diffuse_kwh_m2 : Double
+  annual_poa_ground_kwh_m2 : Double
+  poa_peak_sun_hours : Double
+  max_poa_wh_m2 : Double
+  transposition_gain_pct : Double
+  monthly : Array[MonthlyTiltedSolar]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct WindPowerReport {
+  valid_hours : Int32
+  mean_air_density_kg_m3 : Double
+  mean_wind_speed_ms : Double
+  mean_wind_power_density_w_m2 : Double
+  max_wind_power_density_w_m2 : Double
+  annual_wind_energy_kwh_m2 : Double
+  nrel_wind_class : Int32
+  monthly : Array[MonthlyWindPower]
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)

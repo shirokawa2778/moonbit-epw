@@ -746,7 +746,9 @@ fn parse_data_record(
     f_ends[col] = end
   }
   let total_cols = col + 1
-  if total_cols < 35 {
+  // Official DOE EnergyPlus .epw requires cols 1..33; cols 34-35 (liquid precipitation depth/qty)
+  // are optional in legacy IWEC/TMY2 files and default to official missing sentinels (999.0 / 99.0).
+  if total_cols < 33 {
     return Err(InvalidFieldCount(line_no, 35, total_cols))
   }
 
@@ -972,27 +974,45 @@ fn parse_data_record(
     Ok(v) => v
     Err(e) => return Err(e)
   }
-  let liquid_precip_mm = match
-    parse_double_slice(
-      text,
-      f_starts[33],
-      f_ends[33],
-      line_no,
-      "liquid_precip_mm",
-    ) {
-    Ok(v) => v
-    Err(e) => return Err(e)
+  let liquid_precip_mm = if total_cols >= 34 {
+    let (lp_a, lp_b) = trim_bounds(text, f_starts[33], f_ends[33])
+    if lp_a >= lp_b {
+      EPW_MISSING_LIQUID_PRECIP_MM
+    } else {
+      match
+        parse_double_slice(
+          text,
+          f_starts[33],
+          f_ends[33],
+          line_no,
+          "liquid_precip_mm",
+        ) {
+        Ok(v) => v
+        Err(e) => return Err(e)
+      }
+    }
+  } else {
+    EPW_MISSING_LIQUID_PRECIP_MM
   }
-  let liquid_precip_qty_hr = match
-    parse_double_slice(
-      text,
-      f_starts[34],
-      f_ends[34],
-      line_no,
-      "liquid_precip_qty_hr",
-    ) {
-    Ok(v) => v
-    Err(e) => return Err(e)
+  let liquid_precip_qty_hr = if total_cols >= 35 {
+    let (lq_a, lq_b) = trim_bounds(text, f_starts[34], f_ends[34])
+    if lq_a >= lq_b {
+      EPW_MISSING_LIQUID_PRECIP_HR
+    } else {
+      match
+        parse_double_slice(
+          text,
+          f_starts[34],
+          f_ends[34],
+          line_no,
+          "liquid_precip_qty_hr",
+        ) {
+        Ok(v) => v
+        Err(e) => return Err(e)
+      }
+    }
+  } else {
+    EPW_MISSING_LIQUID_PRECIP_HR
   }
 
   Ok({

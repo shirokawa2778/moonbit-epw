@@ -6,25 +6,30 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { TextDecoder } = require("node:util");
 
+const MAX_INPUT_BYTES = 16 * 1024 * 1024; // 16 MiB DoS protection cap
+
 const HELP_TEXT = `moonbit-epw CLI (Pure MoonBit U.S. DOE EnergyPlus Weather .epw Engine)
 
 Usage:
   node tools/epw.cjs --help
   node tools/epw.cjs inspect [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs summary [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/epw.cjs poa [--tilt <deg>] [--azimuth <deg>] [--albedo <0..1>] [--model <hay-davies|isotropic>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs hdd-cdd [--hdd-base <C>] [--cdd-base <C>] [--unit <c|f>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs design-days [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs wind-rose [--calm-threshold <m/s>] [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/epw.cjs wind-power [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs comfort [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs audit [--max-missing-pct <pct>] [--max-closure-rmse <Wh/m2>] [--max-closure-max <Wh/m2>] [--max-night-rad <Wh/m2>] [--max-kt <k_t>] [--dp-tol <C>] [--max-rh-err <pct>] [--max-p-dev <rel>] [--allow-partial] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs diff [--hdd-base <C>] [--cdd-base <C>] [--max-temp-delta <C>] [--max-dd-delta <dd>] [--max-ghi-rel <rel>] [--max-design-delta <C>] [--out <file> [--exclusive]] <fileA> <fileB>
   node tools/epw.cjs roundtrip [--out <file> [--exclusive]] <input | --stdin | ->
+  node tools/epw.cjs csv [--tilt <deg>] [--azimuth <deg>] [--albedo <0..1>] [--model <hay-davies|isotropic>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs render-svg [--mode <climate|wind-rose>] [--title <text>] [--calm-threshold <m/s>] [--out <file> [--exclusive]] <input | --stdin | ->
   node tools/epw.cjs render-html [--title <text>] [--out <file> [--exclusive]] <input | --stdin | ->
 
 Options:
-  --stdin              Read .epw text strictly as UTF-8 from standard input (equivalent to '-')
-  --out <file>         Write primary output to <file> (JSON / .epw / SVG / HTML)
+  --stdin              Read .epw text strictly (UTF-8/UTF-16 BOM, <= 16 MiB) from stdin (equivalent to '-')
+  --out <file>         Write primary output to <file> (JSON / .epw / CSV / SVG / HTML)
   --exclusive          Publish --out atomically via temp file + fsync + hard-link; fail if target exists
 
 JSON Schema:
@@ -32,7 +37,7 @@ JSON Schema:
 
 Exit codes:
   0  Success / valid / audit certified / diff within tolerance
-  2  Usage, file I/O, invalid UTF-8, exclusive output collision, or malformed .epw input
+  2  Usage, file I/O, >16 MiB oversized input, invalid UTF-8/UTF-16, exclusive collision, or malformed .epw
   3  Audit certification failed OR diff exceeded tolerance gate
 `;
 
@@ -56,6 +61,12 @@ function loadCore() {
 function decodeStrictText(buf, label) {
   if (buf.length === 0) {
     console.error(`Empty input from ${label}`);
+    process.exit(2);
+  }
+  if (buf.length > MAX_INPUT_BYTES) {
+    console.error(
+      `Input ${label} exceeds maximum permitted size of ${MAX_INPUT_BYTES} bytes (16 MiB): got ${buf.length} bytes`
+    );
     process.exit(2);
   }
   // Support UTF-16 LE BOM and UTF-16 BE BOM strictly (fail-closed on odd bytes, unpaired surrogates, NUL)
@@ -129,6 +140,13 @@ function readTextInput(argPath) {
     return decodeStrictText(raw, "stdin");
   }
   try {
+    const st = fs.statSync(argPath);
+    if (st.size > MAX_INPUT_BYTES) {
+      console.error(
+        `Input '${argPath}' exceeds maximum permitted size of ${MAX_INPUT_BYTES} bytes (16 MiB): got ${st.size} bytes`
+      );
+      process.exit(2);
+    }
     raw = fs.readFileSync(argPath);
   } catch (err) {
     console.error(`Failed to read file '${argPath}': ${err.message}`);
@@ -231,6 +249,10 @@ function parseArgs(argv) {
     maxDesignDelta: 1.0,
     mode: "climate",
     title: "",
+    tilt: null,
+    azimuth: 180.0,
+    albedo: 0.2,
+    poaModel: "hay-davies",
     positional: [],
   };
   let i = 0;
@@ -288,6 +310,14 @@ function parseArgs(argv) {
       opts.mode = needVal(a);
     } else if (a === "--title") {
       opts.title = needVal(a);
+    } else if (a === "--tilt") {
+      opts.tilt = parseFloatOpt(a, needVal(a));
+    } else if (a === "--azimuth") {
+      opts.azimuth = parseFloatOpt(a, needVal(a));
+    } else if (a === "--albedo") {
+      opts.albedo = parseFloatOpt(a, needVal(a));
+    } else if (a === "--model") {
+      opts.poaModel = needVal(a);
     } else if (a === "-") {
       opts.positional.push("-");
     } else if (a.startsWith("--")) {
@@ -357,6 +387,13 @@ function main() {
   } else if (cmd === "summary") {
     const text = resolveSingleInput(opts);
     handleJsonEnvelope(core.summary_json(text), opts);
+  } else if (cmd === "poa") {
+    const text = resolveSingleInput(opts);
+    const tiltVal = opts.tilt === null ? 30.0 : opts.tilt;
+    handleJsonEnvelope(
+      core.poa_json(text, tiltVal, opts.azimuth, opts.albedo, opts.poaModel),
+      opts
+    );
   } else if (cmd === "hdd-cdd") {
     const text = resolveSingleInput(opts);
     handleJsonEnvelope(
@@ -369,6 +406,9 @@ function main() {
   } else if (cmd === "wind-rose") {
     const text = resolveSingleInput(opts);
     handleJsonEnvelope(core.wind_rose_json(text, opts.calmThreshold), opts);
+  } else if (cmd === "wind-power") {
+    const text = resolveSingleInput(opts);
+    handleJsonEnvelope(core.wind_power_json(text), opts);
   } else if (cmd === "comfort") {
     const text = resolveSingleInput(opts);
     handleJsonEnvelope(core.comfort_json(text), opts);
@@ -432,6 +472,33 @@ function main() {
       writeStdoutAndExit(JSON.stringify(summary, null, 2) + "\n", 0);
     } else {
       writeStdoutAndExit(obj.content, 0);
+    }
+  } else if (cmd === "csv") {
+    const text = resolveSingleInput(opts);
+    const tiltVal = opts.tilt === null ? -1.0 : opts.tilt;
+    const csvOut = core.export_csv_text(
+      text,
+      tiltVal,
+      opts.azimuth,
+      opts.albedo,
+      opts.poaModel
+    );
+    if (csvOut.startsWith("{")) {
+      writeStdoutAndExit(csvOut + "\n", 2);
+      return;
+    }
+    if (opts.out) {
+      writeFileOutput(opts.out, csvOut, opts.exclusive);
+      const summary = {
+        ok: true,
+        schema: "moonbit.epw.v1",
+        output_path: opts.out,
+        output_bytes: Buffer.byteLength(csvOut, "utf8"),
+        include_poa: opts.tilt !== null,
+      };
+      writeStdoutAndExit(JSON.stringify(summary, null, 2) + "\n", 0);
+    } else {
+      writeStdoutAndExit(csvOut, 0);
     }
   } else if (cmd === "render-svg") {
     const text = resolveSingleInput(opts);

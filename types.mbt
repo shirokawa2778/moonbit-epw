@@ -421,7 +421,7 @@ pub fn EpwDocument::station_label(self : EpwDocument) -> String {
 }
 
 ///|
-/// Solar geometry position computed from Spencer (1971) / NOAA equations.
+/// Solar geometry position computed from Spencer (1971) / NOAA equations (including ENU azimuth `[0, 360)`).
 #derive(Debug, Eq, ToJson)
 pub(all) struct SolarPosition {
   day_of_year : Int32
@@ -432,8 +432,93 @@ pub(all) struct SolarPosition {
   cos_zenith : Double
   zenith_deg : Double
   altitude_deg : Double
+  /// Solar azimuth angle in degrees clockwise from true North (`0=N, 90=E, 180=S, 270=W`).
+  azimuth_deg : Double
   extraterrestrial_dir_w_m2 : Double
   extraterrestrial_hor_w_m2 : Double
+}
+
+///|
+/// Sky-diffuse transposition model for tilted Plane-of-Array (POA) solar irradiance.
+#derive(Debug, Eq, ToJson)
+pub(all) enum PoaModel {
+  /// Liu & Jordan (1960) isotropic sky-diffuse transposition model.
+  Isotropic
+  /// Hay & Davies (1980) anisotropic circumsolar + isotropic sky-diffuse model.
+  HayDavies
+}
+
+///|
+/// Hourly tilted Plane-of-Array (POA) solar irradiance decomposition (`Wh/m²`).
+#derive(Debug, Eq, ToJson)
+pub(all) struct PoaIrradiance {
+  aoi_deg : Double
+  cos_aoi : Double
+  poa_beam_wh_m2 : Double
+  poa_sky_diffuse_wh_m2 : Double
+  poa_ground_diffuse_wh_m2 : Double
+  poa_total_wh_m2 : Double
+}
+
+///|
+/// Monthly tilted Plane-of-Array (POA) solar irradiation breakdown (`kWh/m²`).
+#derive(Debug, Eq, ToJson)
+pub(all) struct MonthlyTiltedSolar {
+  month : Int32
+  record_count : Int32
+  ghi_kwh_m2 : Double
+  poa_total_kwh_m2 : Double
+  poa_beam_kwh_m2 : Double
+  poa_diffuse_kwh_m2 : Double
+  poa_ground_kwh_m2 : Double
+  max_poa_wh_m2 : Double
+}
+
+///|
+/// Annual & monthly tilted-surface Plane-of-Array (POA) irradiance summary for PV & building facades.
+#derive(Debug, Eq, ToJson)
+pub(all) struct TiltedSolarReport {
+  tilt_deg : Double
+  surface_azimuth_deg : Double
+  default_albedo : Double
+  model : PoaModel
+  record_count : Int32
+  annual_ghi_kwh_m2 : Double
+  annual_poa_total_kwh_m2 : Double
+  annual_poa_beam_kwh_m2 : Double
+  annual_poa_diffuse_kwh_m2 : Double
+  annual_poa_ground_kwh_m2 : Double
+  poa_peak_sun_hours : Double
+  max_poa_wh_m2 : Double
+  transposition_gain_pct : Double
+  monthly : Array[MonthlyTiltedSolar]
+}
+
+///|
+/// Monthly air-density-corrected wind power density summary.
+#derive(Debug, Eq, ToJson)
+pub(all) struct MonthlyWindPower {
+  month : Int32
+  valid_hours : Int32
+  mean_air_density_kg_m3 : Double
+  mean_wind_speed_ms : Double
+  mean_wind_power_density_w_m2 : Double
+  wind_energy_kwh_m2 : Double
+}
+
+///|
+/// Annual & monthly moist-air-density-corrected wind power density report (`0.5 * rho * v^3`).
+#derive(Debug, Eq, ToJson)
+pub(all) struct WindPowerReport {
+  valid_hours : Int32
+  mean_air_density_kg_m3 : Double
+  mean_wind_speed_ms : Double
+  mean_wind_power_density_w_m2 : Double
+  max_wind_power_density_w_m2 : Double
+  annual_wind_energy_kwh_m2 : Double
+  /// DOE/NREL 10 m reference wind power class (`1..7`).
+  nrel_wind_class : Int32
+  monthly : Array[MonthlyWindPower]
 }
 
 ///|
@@ -448,6 +533,8 @@ pub(all) struct PsychroState {
   vapor_pressure_pa : Double
   humidity_ratio_kg_kg : Double
   enthalpy_kj_kg : Double
+  specific_volume_m3_kg : Double
+  air_density_kg_m3 : Double
 }
 
 ///|

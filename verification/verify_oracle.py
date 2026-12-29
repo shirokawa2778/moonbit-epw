@@ -100,6 +100,7 @@ def parse_epw_text_py(text: str) -> dict:
         "dhi": np.array([float(r[15]) for r in rows], dtype=np.float64),
         "wd": np.array([float(r[20]) for r in rows], dtype=np.float64),
         "ws": np.array([float(r[21]) for r in rows], dtype=np.float64),
+        "albedo": np.array([float(r[32]) for r in rows], dtype=np.float64),
     }
 
 
@@ -130,7 +131,7 @@ def wet_bulb_scipy(db: float, dp: float, p: float) -> float:
     return float(brentq(residual, dp_eff, db, xtol=1e-14, rtol=1e-14))
 
 
-def solar_geometry_np(data: dict) -> tuple[np.ndarray, np.ndarray]:
+def solar_geometry_np(data: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     m = data["meta"]
     offsets = np.array(
         [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335]
@@ -161,11 +162,14 @@ def solar_geometry_np(data: dict) -> tuple[np.ndarray, np.ndarray]:
     tst = local_hr * 60.0 + eot + 4.0 * m["lon"] - 60.0 * m["tz"]
     ha_rad = np.deg2rad(tst / 4.0 - 180.0)
     lat_rad = math.radians(m["lat"])
+    sun_e = -np.cos(decl) * np.sin(ha_rad)
+    sun_n = math.cos(lat_rad) * np.sin(decl) - math.sin(lat_rad) * np.cos(decl) * np.cos(ha_rad)
     cos_z = np.clip(
-        np.sin(lat_rad) * np.sin(decl) + np.cos(lat_rad) * np.cos(decl) * np.cos(ha_rad),
+        math.sin(lat_rad) * np.sin(decl) + math.cos(lat_rad) * np.cos(decl) * np.cos(ha_rad),
         -1.0,
         1.0,
     )
+    az_deg = np.mod(np.rad2deg(np.arctan2(sun_e, sun_n)), 360.0)
     e0 = (
         1.000110
         + 0.034221 * np.cos(gamma)
@@ -173,14 +177,15 @@ def solar_geometry_np(data: dict) -> tuple[np.ndarray, np.ndarray]:
         + 0.000719 * np.cos(2.0 * gamma)
         + 0.000077 * np.sin(2.0 * gamma)
     )
-    etr_h = np.where(cos_z > 0.0, SOLAR_CONSTANT * e0 * cos_z, 0.0)
-    return cos_z, etr_h
+    etr_n = SOLAR_CONSTANT * e0
+    etr_h = np.where(cos_z > 0.0, etr_n * cos_z, 0.0)
+    return cos_z, etr_h, etr_n, az_deg
 
 
 def verify_epw_path(name: str, path: Path) -> dict[str, float]:
     raw_bytes = path.read_bytes()
     py = parse_epw_text_py(raw_bytes.decode("utf-8"))
-    cos_z, etr_h = solar_geometry_np(py)
+    cos_z, etr_h, etr_n, az_deg = solar_geometry_np(py)
 
     # 1. Solar closure RMSE, clearness index k_t, & Magnus-Tetens RH RMSE vs MoonBit audit
     day_mask = cos_z > 0.087
@@ -328,6 +333,44 @@ def verify_epw_path(name: str, path: Path) -> dict[str, float]:
     assert cmf["adaptive_80_hours"] == py_in80
     assert cmf["adaptive_90_hours"] == py_in90
 
+    # 7. Tilted Plane-of-Array (POA) solar irradiance (Hay-Davies, optimal hemisphere facing)
+    surf_az = 0.0 if py["meta"]["lat"] < 0.0 else 180.0
+    tilt = min(60.0, max(15.0, abs(py["meta"]["lat"])))
+    beta = math.radians(tilt)
+    gamma_s = math.radians(surf_az)
+    sin_z = np.sqrt(np.maximum(0.0, 1.0 - cos_z**2))
+    cos_aoi = np.clip(
+        cos_z * math.cos(beta) + sin_z * math.sin(beta) * np.cos(np.deg2rad(az_deg) - gamma_s),
+        -1.0,
+        1.0,
+    )
+    py_poa_beam = np.where((cos_z > 0.0) & (cos_aoi > 0.0), py["dni"] * cos_aoi, 0.0)
+    ai = np.where((cos_z > 0.0) & (etr_n > 1e-9), np.clip(py["dni"] / etr_n, 0.0, 1.0), 0.0)
+    rb = np.where((cos_z > 0.0) & (cos_aoi > 0.0), cos_aoi / np.maximum(cos_z, 0.087), 0.0)
+    iso_f = 0.5 * (1.0 + math.cos(beta))
+    py_poa_diff = np.where(cos_z > 0.0, py["dhi"] * (ai * rb + (1.0 - ai) * iso_f), py["dhi"] * iso_f)
+    alb = np.where((py["albedo"] >= 0.0) & (py["albedo"] <= 1.0), py["albedo"], 0.2)
+    py_poa_gnd = py["ghi"] * alb * 0.5 * (1.0 - math.cos(beta))
+    py_poa_tot_kwh = float(np.sum(py_poa_beam + py_poa_diff + py_poa_gnd) / 1000.0)
+
+    poa_res = run_cli_json(
+        ["poa", "--tilt", f"{tilt:.6f}", "--azimuth", f"{surf_az:.1f}", "--model", "hay-davies", str(path)]
+    )["poa"]
+    err_poa = abs(poa_res["annual_poa_total_kwh_m2"] - py_poa_tot_kwh) / max(1.0, py_poa_tot_kwh)
+    assert err_poa < 1e-11, f"{name} POA Hay-Davies rel drift {err_poa}"
+
+    # 8. ASHRAE Ch. 1 moist-air density & density-corrected wind power density (0.5 * rho * v^3)
+    v_spec = 287.042 * (py["db"] + 273.15) * (1.0 + 1.607858 * w) / py["press"]
+    rho = (1.0 + w) / v_spec
+    wpd_arr = 0.5 * rho * (py["ws"] ** 3)
+    py_mean_rho = float(np.mean(rho))
+    py_mean_wpd = float(np.mean(wpd_arr))
+    wp_res = run_cli_json(["wind-power", str(path)])["wind_power"]
+    err_rho = abs(wp_res["mean_air_density_kg_m3"] - py_mean_rho)
+    err_wpd = abs(wp_res["mean_wind_power_density_w_m2"] - py_mean_wpd) / max(1.0, py_mean_wpd)
+    assert err_rho < 1e-12, f"{name} air density drift {err_rho}"
+    assert err_wpd < 1e-12, f"{name} wind power density rel drift {err_wpd}"
+
     return {
         "closure_err": max(err_closure, err_closure_max),
         "kt_err": err_kt,
@@ -336,6 +379,8 @@ def verify_epw_path(name: str, path: Path) -> dict[str, float]:
         "dd_err": max(err_hdd, err_cdd),
         "enth_err": err_enth,
         "mcwb_err": err_mcwb,
+        "poa_err": err_poa,
+        "wpd_err": err_wpd,
     }
 
 
@@ -402,6 +447,8 @@ def main() -> int:
         "dd_err": 0.0,
         "enth_err": 0.0,
         "mcwb_err": 0.0,
+        "poa_err": 0.0,
+        "wpd_err": 0.0,
     }
     for name in ("temperate_tmy", "hot_arid_tmy", "cold_subarctic_tmy", "temperate_future_2050"):
         errs = verify_epw_path(name, EX / f"{name}.epw")
@@ -409,7 +456,7 @@ def main() -> int:
             max_errs[k] = max(max_errs[k], v)
         print(
             f"PASS Oracle [{name:22s}] | closure={errs['closure_err']:.2e} | kt={errs['kt_err']:.2e} "
-            f"| rh={errs['rh_err']:.2e} | mcwb={errs['mcwb_err']:.2e} | enth={errs['enth_err']:.2e}"
+            f"| rh={errs['rh_err']:.2e} | mcwb={errs['mcwb_err']:.2e} | poa={errs['poa_err']:.2e} | wpd={errs['wpd_err']:.2e}"
         )
 
     with tempfile.TemporaryDirectory(prefix="epw-oracle-") as td:
@@ -421,7 +468,7 @@ def main() -> int:
                 max_errs[k] = max(max_errs[k], v)
             print(
                 f"PASS Oracle [{name:22s}] | closure={errs['closure_err']:.2e} | kt={errs['kt_err']:.2e} "
-                f"| rh={errs['rh_err']:.2e} | mcwb={errs['mcwb_err']:.2e} | enth={errs['enth_err']:.2e}"
+                f"| rh={errs['rh_err']:.2e} | mcwb={errs['mcwb_err']:.2e} | poa={errs['poa_err']:.2e} | wpd={errs['wpd_err']:.2e}"
             )
 
     # 3. Verify defective fixture fails closed with exit code 3
@@ -447,7 +494,8 @@ def main() -> int:
     print(
         "ALL ORACLE CHECKS PASSED | Max errors vs Python/NumPy/SciPy: "
         f"closure={max_errs['closure_err']:.2e}, kt={max_errs['kt_err']:.2e}, rh={max_errs['rh_err']:.2e}, "
-        f"ghi={max_errs['ghi_err']:.2e}, dd={max_errs['dd_err']:.2e}, enth={max_errs['enth_err']:.2e}, mcwb={max_errs['mcwb_err']:.2e}"
+        f"ghi={max_errs['ghi_err']:.2e}, dd={max_errs['dd_err']:.2e}, enth={max_errs['enth_err']:.2e}, "
+        f"mcwb={max_errs['mcwb_err']:.2e}, poa={max_errs['poa_err']:.2e}, wpd={max_errs['wpd_err']:.2e}"
     )
     return 0
 

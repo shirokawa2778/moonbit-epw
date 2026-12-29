@@ -1066,3 +1066,300 @@ pub fn diff_epw(
     violations,
   })
 }
+
+///|
+/// Compute monthly and annual tilted Plane-of-Array (POA) solar irradiation (`kWh/m²`) for a PV
+/// array or building facade (`tilt_deg` in `0..180°`, `surface_azimuth_deg` in `0..360°`, `0=N, 180=S`).
+/// Uses valid per-hour EPW albedo when `use_record_albedo=true`, falling back to `default_albedo`.
+pub fn compute_tilted_solar_summary(
+  doc : EpwDocument,
+  tilt_deg~ : Double = 30.0,
+  surface_azimuth_deg~ : Double = 180.0,
+  default_albedo~ : Double = 0.2,
+  use_record_albedo~ : Bool = true,
+  model~ : PoaModel = HayDavies,
+) -> Result[TiltedSolarReport, EpwError] {
+  if tilt_deg.is_nan() ||
+    tilt_deg.is_inf() ||
+    tilt_deg < 0.0 ||
+    tilt_deg > 180.0 {
+    return Err(InvalidParameter("tilt_deg must be a finite angle in [0, 180]"))
+  }
+  if surface_azimuth_deg.is_nan() ||
+    surface_azimuth_deg.is_inf() ||
+    surface_azimuth_deg < 0.0 ||
+    surface_azimuth_deg > 360.0 {
+    return Err(
+      InvalidParameter("surface_azimuth_deg must be a finite angle in [0, 360]"),
+    )
+  }
+  if default_albedo.is_nan() ||
+    default_albedo.is_inf() ||
+    default_albedo < 0.0 ||
+    default_albedo > 1.0 {
+    return Err(InvalidParameter("default_albedo must be finite in [0, 1]"))
+  }
+
+  let rph = if doc.data_periods.records_per_hour > 0 {
+    doc.data_periods.records_per_hour
+  } else {
+    1
+  }
+  let kwh_scale = 1.0 / (1000.0 * rph.to_double())
+
+  let m_rec : FixedArray[Int32] = FixedArray::make(12, 0)
+  let m_ghi : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_tot : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_beam : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_diff : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_gnd : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_max : FixedArray[Double] = FixedArray::make(12, 0.0)
+
+  let mut ann_ghi = 0.0
+  let mut ann_tot = 0.0
+  let mut ann_beam = 0.0
+  let mut ann_diff = 0.0
+  let mut ann_gnd = 0.0
+  let mut ann_max = 0.0
+
+  for i in 0..<doc.records.length() {
+    let r = doc.records[i]
+    if r.month < 1 || r.month > 12 {
+      continue
+    }
+    let m = r.month - 1
+    m_rec[m] = m_rec[m] + 1
+    let sp = solar_position_for_record(doc, r)
+    let alb = if use_record_albedo &&
+      !is_missing_albedo(r.albedo) &&
+      r.albedo >= 0.0 &&
+      r.albedo <= 1.0 {
+      r.albedo
+    } else {
+      default_albedo
+    }
+    let poa = compute_poa_irradiance(
+      sp,
+      r.ghi_wh_m2,
+      r.dni_wh_m2,
+      r.dhi_wh_m2,
+      tilt_deg,
+      surface_azimuth_deg,
+      albedo=alb,
+      model~,
+    )
+    if !is_missing_rad(r.ghi_wh_m2) && r.ghi_wh_m2 >= 0.0 {
+      let g = r.ghi_wh_m2 * kwh_scale
+      m_ghi[m] = m_ghi[m] + g
+      ann_ghi = ann_ghi + g
+    }
+    let pt = poa.poa_total_wh_m2 * kwh_scale
+    let pb = poa.poa_beam_wh_m2 * kwh_scale
+    let pd = poa.poa_sky_diffuse_wh_m2 * kwh_scale
+    let pg = poa.poa_ground_diffuse_wh_m2 * kwh_scale
+    m_tot[m] = m_tot[m] + pt
+    m_beam[m] = m_beam[m] + pb
+    m_diff[m] = m_diff[m] + pd
+    m_gnd[m] = m_gnd[m] + pg
+    ann_tot = ann_tot + pt
+    ann_beam = ann_beam + pb
+    ann_diff = ann_diff + pd
+    ann_gnd = ann_gnd + pg
+    if poa.poa_total_wh_m2 > m_max[m] {
+      m_max[m] = poa.poa_total_wh_m2
+    }
+    if poa.poa_total_wh_m2 > ann_max {
+      ann_max = poa.poa_total_wh_m2
+    }
+  }
+
+  let monthly : Array[MonthlyTiltedSolar] = Array(capacity=12)
+  for m in 0..<12 {
+    monthly.push({
+      month: m + 1,
+      record_count: m_rec[m],
+      ghi_kwh_m2: m_ghi[m],
+      poa_total_kwh_m2: m_tot[m],
+      poa_beam_kwh_m2: m_beam[m],
+      poa_diffuse_kwh_m2: m_diff[m],
+      poa_ground_kwh_m2: m_gnd[m],
+      max_poa_wh_m2: m_max[m],
+    })
+  }
+
+  let days_equiv = if doc.records.length() > 0 {
+    doc.records.length().to_double() / (24.0 * rph.to_double())
+  } else {
+    365.0
+  }
+  let gain_pct = if ann_ghi > 1.0e-9 {
+    100.0 * (ann_tot - ann_ghi) / ann_ghi
+  } else {
+    0.0
+  }
+
+  Ok({
+    tilt_deg,
+    surface_azimuth_deg,
+    default_albedo,
+    model,
+    record_count: doc.records.length(),
+    annual_ghi_kwh_m2: ann_ghi,
+    annual_poa_total_kwh_m2: ann_tot,
+    annual_poa_beam_kwh_m2: ann_beam,
+    annual_poa_diffuse_kwh_m2: ann_diff,
+    annual_poa_ground_kwh_m2: ann_gnd,
+    poa_peak_sun_hours: if days_equiv > 0.0 {
+      ann_tot / days_equiv
+    } else {
+      0.0
+    },
+    max_poa_wh_m2: ann_max,
+    transposition_gain_pct: gain_pct,
+    monthly,
+  })
+}
+
+///|
+/// Classify DOE/NREL 10 m reference mean wind power density (`W/m²`) into Wind Power Class `1..7`.
+fn classify_nrel_wind_power_10m(mean_wpd : Double) -> Int32 {
+  if mean_wpd <= 100.0 {
+    1
+  } else if mean_wpd <= 150.0 {
+    2
+  } else if mean_wpd <= 200.0 {
+    3
+  } else if mean_wpd <= 250.0 {
+    4
+  } else if mean_wpd <= 300.0 {
+    5
+  } else if mean_wpd <= 400.0 {
+    6
+  } else {
+    7
+  }
+}
+
+///|
+/// Compute moist-air-density-corrected hourly and annual wind power density (`0.5 * rho * v^3`,
+/// `W/m²` and `kWh/m²/yr`) using ASHRAE Ch. 1 moist-air density at each hour's temperature,
+/// humidity, and barometric station pressure.
+pub fn compute_wind_power_density(
+  doc : EpwDocument,
+) -> Result[WindPowerReport, EpwError] {
+  let rph = if doc.data_periods.records_per_hour > 0 {
+    doc.data_periods.records_per_hour
+  } else {
+    1
+  }
+  let kwh_scale = 1.0 / (1000.0 * rph.to_double())
+  let p_isa = isa_standard_pressure_pa(doc.location.elevation_m)
+
+  let m_cnt : FixedArray[Int32] = FixedArray::make(12, 0)
+  let m_rho : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_ws : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_wpd : FixedArray[Double] = FixedArray::make(12, 0.0)
+  let m_kwh : FixedArray[Double] = FixedArray::make(12, 0.0)
+
+  let mut valid = 0
+  let mut sum_rho = 0.0
+  let mut sum_ws = 0.0
+  let mut sum_wpd = 0.0
+  let mut max_wpd = 0.0
+  let mut ann_kwh = 0.0
+
+  for i in 0..<doc.records.length() {
+    let r = doc.records[i]
+    if r.month < 1 ||
+      r.month > 12 ||
+      is_missing_wind_speed(r.wind_speed_ms) ||
+      r.wind_speed_ms < 0.0 {
+      continue
+    }
+    let db = if is_missing_temp(r.dry_bulb_c) { 15.0 } else { r.dry_bulb_c }
+    let dp = if !is_missing_temp(r.dew_point_c) {
+      if r.dew_point_c > db {
+        db
+      } else {
+        r.dew_point_c
+      }
+    } else if !is_missing_rh(r.rel_humidity_pct) {
+      dew_point_from_db_rh(db, r.rel_humidity_pct)
+    } else {
+      db - 5.0
+    }
+    let p = if is_missing_pressure(r.atmos_pressure_pa) {
+      p_isa
+    } else {
+      r.atmos_pressure_pa
+    }
+    let w = humidity_ratio(sat_vapor_pressure_pa(dp), p)
+    let rho = moist_air_density_kg_m3(db, w, p)
+    let ws = r.wind_speed_ms
+    let wpd = 0.5 * rho * ws * ws * ws
+    let kwh = wpd * kwh_scale
+
+    let m = r.month - 1
+    m_cnt[m] = m_cnt[m] + 1
+    m_rho[m] = m_rho[m] + rho
+    m_ws[m] = m_ws[m] + ws
+    m_wpd[m] = m_wpd[m] + wpd
+    m_kwh[m] = m_kwh[m] + kwh
+
+    valid = valid + 1
+    sum_rho = sum_rho + rho
+    sum_ws = sum_ws + ws
+    sum_wpd = sum_wpd + wpd
+    ann_kwh = ann_kwh + kwh
+    if wpd > max_wpd {
+      max_wpd = wpd
+    }
+  }
+
+  if valid == 0 {
+    return Err(
+      InvalidParameter(
+        "Cannot compute wind power density: zero valid wind speed records",
+      ),
+    )
+  }
+
+  let monthly : Array[MonthlyWindPower] = Array(capacity=12)
+  for m in 0..<12 {
+    let cnt = m_cnt[m]
+    let d = if cnt > 0 { cnt.to_double() } else { 1.0 }
+    monthly.push({
+      month: m + 1,
+      valid_hours: cnt,
+      mean_air_density_kg_m3: if cnt > 0 {
+        m_rho[m] / d
+      } else {
+        0.0
+      },
+      mean_wind_speed_ms: if cnt > 0 {
+        m_ws[m] / d
+      } else {
+        0.0
+      },
+      mean_wind_power_density_w_m2: if cnt > 0 {
+        m_wpd[m] / d
+      } else {
+        0.0
+      },
+      wind_energy_kwh_m2: m_kwh[m],
+    })
+  }
+
+  let vd = valid.to_double()
+  let mean_wpd = sum_wpd / vd
+  Ok({
+    valid_hours: valid,
+    mean_air_density_kg_m3: sum_rho / vd,
+    mean_wind_speed_ms: sum_ws / vd,
+    mean_wind_power_density_w_m2: mean_wpd,
+    max_wind_power_density_w_m2: max_wpd,
+    annual_wind_energy_kwh_m2: ann_kwh,
+    nrel_wind_class: classify_nrel_wind_power_10m(mean_wpd),
+    monthly,
+  })
+}

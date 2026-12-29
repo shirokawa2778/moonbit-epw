@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Production CLI contract & boundary test suite for tools/epw.cjs (33 real subprocess checks)."""
+"""Production CLI contract & boundary test suite for tools/epw.cjs (41 real subprocess checks)."""
 
 from __future__ import annotations
 
@@ -293,6 +293,69 @@ def main() -> int:
         rc_b, _, _ = run_cli(["inspect", "--exclusive", str(EX / "temperate_tmy.epw")])
         rc_c, _, _ = run_cli(["render-svg", "--mode", "badmode", str(EX / "temperate_tmy.epw")])
         assert rc_a == 2 and rc_b == 2 and rc_c == 2
+        checks += 1
+
+        # 34. poa subcommand (Hay-Davies 40 deg South in Boulder outperforms horizontal GHI)
+        rc, out, _ = run_cli(["poa", "--tilt", "40", "--azimuth", "180", "--model", "hay-davies", str(EX / "temperate_tmy.epw")])
+        assert rc == 0
+        poa_hd = json.loads(out)["poa"]
+        assert poa_hd["annual_poa_total_kwh_m2"] > poa_hd["annual_ghi_kwh_m2"]
+        assert poa_hd["transposition_gain_pct"] > 5.0 and len(poa_hd["monthly"]) == 12
+        checks += 1
+
+        # 35. poa horizontal invariance (tilt=0 isotropic matches annual GHI closely)
+        rc, out, _ = run_cli(["poa", "--tilt", "0", "--azimuth", "180", "--model", "isotropic", str(EX / "temperate_tmy.epw")])
+        assert rc == 0
+        poa_0 = json.loads(out)["poa"]
+        assert abs(poa_0["annual_poa_total_kwh_m2"] - poa_0["annual_ghi_kwh_m2"]) < 1.0
+        assert poa_0["annual_poa_ground_kwh_m2"] == 0.0
+        checks += 1
+
+        # 36. poa invalid model & out-of-range tilt rejected fail-closed with exit 2
+        rc_m, out_m, _ = run_cli(["poa", "--model", "perez99", str(EX / "temperate_tmy.epw")])
+        rc_t, out_t, _ = run_cli(["poa", "--tilt", "200", str(EX / "temperate_tmy.epw")])
+        assert rc_m == 2 and json.loads(out_m)["ok"] is False
+        assert rc_t == 2 and json.loads(out_t)["ok"] is False
+        checks += 1
+
+        # 37. wind-power subcommand returns density-corrected W/m^2, kWh/m^2, and NREL class
+        rc, out, _ = run_cli(["wind-power", str(EX / "cold_subarctic_tmy.epw")])
+        assert rc == 0
+        wp = json.loads(out)["wind_power"]
+        assert wp["valid_hours"] == 8760 and wp["mean_air_density_kg_m3"] > 1.25
+        assert wp["mean_wind_power_density_w_m2"] > 0.0 and 1 <= wp["nrel_wind_class"] <= 7
+        checks += 1
+
+        # 38. csv subcommand writes 21-column POA hourly CSV via --out --exclusive
+        csv_path = tdp / "boulder_poa.csv"
+        rc, out, _ = run_cli(["csv", "--tilt", "40", "--azimuth", "180", "--out", str(csv_path), "--exclusive", str(EX / "temperate_tmy.epw")])
+        assert rc == 0 and csv_path.is_file()
+        csv_meta = json.loads(out)
+        assert csv_meta["ok"] is True and csv_meta["include_poa"] is True
+        csv_lines = csv_path.read_text(encoding="utf-8").splitlines()
+        assert len(csv_lines) == 8761 and csv_lines[0].endswith(",poa_ground_wh_m2")
+        checks += 1
+
+        # 39. csv subcommand without --tilt writes 17-column standard hourly CSV to stdout
+        rc, out, _ = run_cli(["csv", str(EX / "temperate_tmy.epw")])
+        assert rc == 0
+        std_lines = out.splitlines()
+        assert len(std_lines) == 8761 and std_lines[0].endswith(",wind_power_w_m2")
+        checks += 1
+
+        # 40. legacy 33-col DOE IWEC/TMY2 & blank col 34-35 rows accepted via CLI stdin
+        legacy_row_33 = ",".join(lines[8].split(",")[:33])
+        legacy_row_blank = ",".join(lines[9].split(",")[:33]) + ",,"
+        legacy_epw = ("\n".join(lines[:8] + [legacy_row_33, legacy_row_blank]) + "\n").encode("utf-8")
+        rc, out, _ = run_cli(["inspect", "--stdin"], stdin_bytes=legacy_epw)
+        assert rc == 0 and json.loads(out)["record_count"] == 2
+        checks += 1
+
+        # 41. >16 MiB oversized input rejected fail-closed with exit 2 (DoS protection)
+        big_file = tdp / "oversized.epw"
+        big_file.write_bytes(b"A" * (16 * 1024 * 1024 + 64))
+        rc, _, err = run_cli(["inspect", str(big_file)])
+        assert rc == 2 and "16 MiB" in err
         checks += 1
 
     print(f"PASS CLI contract suite verified {checks} real subprocess checks on tools/epw.cjs")

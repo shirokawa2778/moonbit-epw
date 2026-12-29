@@ -200,23 +200,22 @@ pub fn audit_epw(
         kt_viol = kt_viol + 1
       }
     }
-    if ghi_ok && dni_ok && dhi_ok {
-      if sp.cos_zenith > 0.087 {
-        // Sun > ~5 deg above horizon: check horizontal radiation closure
-        let expected_ghi = r.dhi_wh_m2 + r.dni_wh_m2 * sp.cos_zenith
-        let err = (r.ghi_wh_m2 - expected_ghi).abs()
-        day_solar_hrs = day_solar_hrs + 1
-        closure_sq_sum = closure_sq_sum + err * err
-        if err > closure_max {
-          closure_max = err
-        }
-      } else if sp.cos_zenith <= -0.05 {
-        // Sun meaningfully below horizon: irradiance must be near zero
-        if r.ghi_wh_m2 > config.max_night_rad_wh_m2 ||
-          r.dni_wh_m2 > config.max_night_rad_wh_m2 ||
-          r.dhi_wh_m2 > config.max_night_rad_wh_m2 {
-          night_rad_viol = night_rad_viol + 1
-        }
+    // Independent nighttime zero-radiation check per channel (never masked by missing DNI/DHI!)
+    if sp.cos_zenith <= -0.05 {
+      if (ghi_ok && r.ghi_wh_m2 > config.max_night_rad_wh_m2) ||
+        (dni_ok && r.dni_wh_m2 > config.max_night_rad_wh_m2) ||
+        (dhi_ok && r.dhi_wh_m2 > config.max_night_rad_wh_m2) {
+        night_rad_viol = night_rad_viol + 1
+      }
+    }
+    if ghi_ok && dni_ok && dhi_ok && sp.cos_zenith > 0.087 {
+      // Sun > ~5 deg above horizon: check horizontal radiation closure
+      let expected_ghi = r.dhi_wh_m2 + r.dni_wh_m2 * sp.cos_zenith
+      let err = (r.ghi_wh_m2 - expected_ghi).abs()
+      day_solar_hrs = day_solar_hrs + 1
+      closure_sq_sum = closure_sq_sum + err * err
+      if err > closure_max {
+        closure_max = err
       }
     }
 

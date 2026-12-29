@@ -376,6 +376,135 @@ pub fn render_html_report(text : String, title : String) -> String {
 }
 
 ///|
+/// Compute tilted-surface Plane-of-Array (POA) solar irradiation summary (`hay-davies` or `isotropic`).
+#export_name("poa_json")
+pub fn poa_json(
+  text : String,
+  tilt_deg : Double,
+  surface_azimuth_deg : Double,
+  default_albedo : Double,
+  model_str : String,
+) -> String {
+  let model_res : Result[@epw.PoaModel, @epw.EpwError] = if model_str ==
+    "hay-davies" ||
+    model_str == "hay_davies" ||
+    model_str == "HayDavies" {
+    Ok(@epw.PoaModel::HayDavies)
+  } else if model_str == "isotropic" || model_str == "Isotropic" {
+    Ok(@epw.PoaModel::Isotropic)
+  } else {
+    Err(
+      @epw.EpwError::InvalidParameter(
+        "model must be 'hay-davies' or 'isotropic', got '" + model_str + "'",
+      ),
+    )
+  }
+  let out : Json = match model_res {
+    Err(e) => error_envelope(e)
+    Ok(model) =>
+      match @epw.parse_epw(text) {
+        Err(e) => error_envelope(e)
+        Ok(doc) =>
+          match
+            @epw.compute_tilted_solar_summary(
+              doc,
+              tilt_deg~,
+              surface_azimuth_deg~,
+              default_albedo~,
+              model~,
+            ) {
+            Err(e) => error_envelope(e)
+            Ok(report) =>
+              {
+                "ok": ToJson::to_json(true),
+                "schema": ToJson::to_json(SCHEMA_V1),
+                "station_label": ToJson::to_json(doc.station_label()),
+                "poa": ToJson::to_json(report),
+              }
+          }
+      }
+  }
+  out.stringify()
+}
+
+///|
+/// Compute moist-air-density-corrected hourly and annual wind power density (`W/m²`, `kWh/m²`, NREL class).
+#export_name("wind_power_json")
+pub fn wind_power_json(text : String) -> String {
+  let out : Json = match @epw.parse_epw(text) {
+    Err(e) => error_envelope(e)
+    Ok(doc) =>
+      match @epw.compute_wind_power_density(doc) {
+        Err(e) => error_envelope(e)
+        Ok(report) =>
+          {
+            "ok": ToJson::to_json(true),
+            "schema": ToJson::to_json(SCHEMA_V1),
+            "station_label": ToJson::to_json(doc.station_label()),
+            "wind_power": ToJson::to_json(report),
+          }
+      }
+  }
+  out.stringify()
+}
+
+///|
+/// Export an `.epw` document as a standardized hourly CSV table with derived solar/psychrometric/POA columns.
+/// Pass `tilt_deg < 0.0` to omit POA columns; pass `tilt_deg >= 0.0` to include tilted POA columns.
+#export_name("export_csv_text")
+pub fn export_csv_text(
+  text : String,
+  tilt_deg : Double,
+  surface_azimuth_deg : Double,
+  default_albedo : Double,
+  model_str : String,
+) -> String {
+  let model_res : Result[@epw.PoaModel, @epw.EpwError] = if model_str ==
+    "hay-davies" ||
+    model_str == "hay_davies" ||
+    model_str == "HayDavies" {
+    Ok(@epw.PoaModel::HayDavies)
+  } else if model_str == "isotropic" || model_str == "Isotropic" {
+    Ok(@epw.PoaModel::Isotropic)
+  } else {
+    Err(
+      @epw.EpwError::InvalidParameter(
+        "model must be 'hay-davies' or 'isotropic', got '" + model_str + "'",
+      ),
+    )
+  }
+  match model_res {
+    Err(e) => error_envelope(e).stringify()
+    Ok(model) =>
+      match @epw.parse_epw(text) {
+        Err(e) => error_envelope(e).stringify()
+        Ok(doc) =>
+          if tilt_deg < 0.0 {
+            @epw.export_hourly_csv(doc)
+          } else if tilt_deg > 180.0 ||
+            surface_azimuth_deg < 0.0 ||
+            surface_azimuth_deg > 360.0 ||
+            default_albedo < 0.0 ||
+            default_albedo > 1.0 {
+            error_envelope(
+              @epw.EpwError::InvalidParameter(
+                "Invalid POA parameters for CSV export",
+              ),
+            ).stringify()
+          } else {
+            @epw.export_hourly_csv(
+              doc,
+              tilt_deg~,
+              surface_azimuth_deg~,
+              default_albedo~,
+              model~,
+            )
+          }
+      }
+  }
+}
+
+///|
 /// Export any built-in analytical climate fixture as canonical `.epw` text.
 #export_name("export_fixture_text")
 pub fn export_fixture_text(name : String) -> String {

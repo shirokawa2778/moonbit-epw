@@ -115,3 +115,38 @@ test "readme baseline vs 2050 diff gate and offline SVG/HTML export" {
   assert_true(html.has_prefix("<!DOCTYPE html>"))
 }
 ```
+
+## 6. Tilted Plane-of-Array (POA) Solar Irradiance, Moist-Air Density, Wind Power & CSV Export
+
+```mbt check
+///|
+test "readme POA tilted solar irradiance, air-density wind power, and CSV export" {
+  let doc = @epw.fixture_temperate_tmy()
+  // South-facing 40-deg tilted PV array in Boulder (+40N) outperforms horizontal GHI
+  let poa = @epw.compute_tilted_solar_summary(
+    doc,
+    tilt_deg=40.0,
+    surface_azimuth_deg=180.0,
+    model=@epw.PoaModel::HayDavies,
+  ).unwrap()
+  assert_true(poa.annual_poa_total_kwh_m2 > poa.annual_ghi_kwh_m2)
+  assert_true(poa.transposition_gain_pct > 5.0)
+
+  // Moist-air density (ASHRAE Ch. 1) and density-corrected wind power density
+  let wpd = @epw.compute_wind_power_density(doc).unwrap()
+  assert_eq(wpd.valid_hours, 8760)
+  assert_true(
+    wpd.mean_air_density_kg_m3 > 0.95 && wpd.mean_air_density_kg_m3 < 1.10,
+  )
+  assert_true(wpd.mean_wind_power_density_w_m2 > 10.0)
+
+  // Standardized hourly CSV with derived psychrometrics, solar azimuth & POA columns
+  let csv = @epw.export_hourly_csv(
+    doc,
+    tilt_deg=40.0,
+    surface_azimuth_deg=180.0,
+  )
+  assert_true(csv.has_prefix("timestamp,dry_bulb_c,dew_point_c,wet_bulb_c,"))
+  assert_true(csv.contains(",poa_total_wh_m2,poa_beam_wh_m2,"))
+}
+```
