@@ -1,6 +1,6 @@
 # Provenance & Licensing Audit (`SOURCES.md`)
 
-Every file, normative equation, and 8,760-hour climate fixture in `moonbit-epw` (`shirokawa2778/epw@0.1.0`) is classified under a strict 3-tier legal provenance model. No proprietary vendor `.epw` files, no copyrighted third-party TMY distributions, no third-party code, and no GPL/LGPL assets are copied or bundled.
+Every file, normative equation, and 8,760-hour climate fixture in `moonbit-epw` (`shirokawa2778/epw@0.2.0`) is classified under a strict 3-tier legal provenance model. No proprietary vendor `.epw` files, no copyrighted third-party TMY distributions, no third-party code, and no GPL/LGPL assets are copied or bundled.
 
 ## 3-Tier Provenance Table
 
@@ -14,7 +14,7 @@ Every file, normative equation, and 8,760-hour climate fixture in `moonbit-epw` 
 | `examples/defective_audit.epw` | **Tier 1: Original Negative QC Fixture** | Clean-room full-year `.epw` with deliberate daytime solar closure errors, nighttime positive irradiance, dew-point exceeding dry-bulb, out-of-range wind directions, and missing-value bursts to verify fail-closed audit rejection (exit code `3`) | Apache-2.0 |
 | `sha256.mbt` constants & test vectors | **Tier 2: Public Domain Specification** | NIST FIPS PUB 180-4 SHA-256 initial hash values, round constants, and standard test vectors (U.S. federal government work, 17 U.S.C. § 105) | Public Domain |
 | U.S. DOE EnergyPlus `.epw` 8-header / 35-column format & missing-value sentinels | **Tier 2: Public Domain Technical Documentation** | U.S. Department of Energy EnergyPlus Auxiliary Programs Weather Data Dictionary (U.S. federal government publication, 17 U.S.C. § 105) | Public Domain Specification |
-| Solar geometry, psychrometrics, degree-days, ASHRAE 55 adaptive comfort & design-day formulas | **Tier 3: Factual Interoperability Re-Encoding** | Uncopyrightable physical equations and published scientific formulas: Spencer (1971) / NOAA solar position, Alduchov & Eskridge (1996) Magnus-Tetens saturation vapor pressure, ASHRAE Fundamentals moist-air enthalpy/wet-bulb balance & climatic percentiles, ANSI/ASHRAE 55-2020 adaptive neutral line ($0.31\,t_{\overline{pma}(\text{out})} + 17.8$), and ISO 2533 ISA barometric altitude | Clean-Room Specification Implementation |
+| Solar geometry, POA transposition, psychrometrics, degree-days, wind power density, ASHRAE 55 comfort & design-day formulas | **Tier 3: Factual Interoperability Re-Encoding** | Uncopyrightable physical equations and published scientific formulas: Spencer (1971) / NOAA solar position & ENU azimuth, Liu-Jordan (1960) & Hay-Davies (1980) tilted POA irradiance transposition, Alduchov & Eskridge (1996) Magnus-Tetens saturation vapor pressure, ASHRAE Fundamentals moist-air specific volume/density/enthalpy/wet-bulb balance & climatic percentiles, DOE/NREL wind power density (`0.5 * rho * v^3`), ANSI/ASHRAE 55-2020 adaptive neutral line ($0.31\,t_{\overline{pma}(\text{out})} + 17.8$), and ISO 2533 ISA barometric altitude | Clean-Room Specification Implementation |
 | `verification/verify_oracle.py` | **Offline Verification Only (Not Bundled)** | Independent Python 3 + NumPy/SciPy verification script executed strictly offline in local/CI checks; never compiled into or distributed with the MoonBit package | Apache-2.0 script calling external Python/NumPy/SciPy |
 
 ## License Integrity Pinning

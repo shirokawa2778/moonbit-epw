@@ -21,12 +21,15 @@ Normative Standards & Published Specifications Referenced (Factual Interoperabil
    technical documentation (17 U.S.C. § 105).
 2. Spencer, J. W. (1971), "Fourier Series Representation of the Position of the
    Sun", Search 2(5):172; NOAA Global Monitoring Laboratory Solar Calculation
-   Equations (declination, equation of time, solar zenith angle).
-3. ASHRAE Handbook — Fundamentals (Psychrometrics, Climatic Design Conditions:
-   0.4%/1.0%/2.0% cooling dry-bulb + MCWB, 99.0%/99.6% heating dry-bulb,
-   heating/cooling degree-days); Alduchov, O. A. & Eskridge, R. E. (1996),
+   Equations (declination, equation of time, solar zenith & ENU azimuth angle);
+   Liu, B. Y. H. & Jordan, R. C. (1960) isotropic and Hay, J. E. & Davies, J. A.
+   (1980) anisotropic Plane-of-Array (POA) solar transposition equations.
+3. ASHRAE Handbook — Fundamentals (Psychrometrics: moist-air specific volume,
+   density, enthalpy, wet-bulb balance; Climatic Design Conditions: 0.4%/1.0%/2.0%
+   cooling dry-bulb + MCWB, 99.0%/99.6% heating dry-bulb, heating/cooling
+   degree-days & degree-hours); Alduchov, O. A. & Eskridge, R. E. (1996),
    "Improved Magnus Form Approximation of Saturation Vapor Pressure",
-   J. Appl. Meteorol. 35(4):601-609.
+   J. Appl. Meteorol. 35(4):601-609; DOE/NREL 10 m Wind Power Density classes.
 4. ANSI/ASHRAE Standard 55-2020: Thermal Environmental Conditions for Human
    Occupancy (Adaptive Thermal Comfort 80% & 90% acceptability bands:
    t_comf = 0.31 * t_pma(out) + 17.8 °C).
