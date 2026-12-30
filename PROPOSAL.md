@@ -1,7 +1,7 @@
 # moonbit-epw 项目申报书
 
 ## 基本信息
-- 项目名称：`moonbit-epw`（`shirokawa2778/epw@0.2.0`）——纯 MoonBit 1.0 EnergyPlus Weather（`.epw`）全标准气象编解码、太阳辐照与湿空气物理分析及离线可视化基础库
+- 项目名称：`moonbit-epw`（`shirokawa2778/epw@0.2.1`）——纯 MoonBit 1.0 EnergyPlus Weather（`.epw`）全标准气象编解码、太阳辐照与湿空气物理分析及离线可视化基础库
 - 参赛者：`shirokawa2778`
 - 联系方式：`1502645009@qq.com`
 - GitHub 仓库链接：https://github.com/shirokawa2778/moonbit-epw （连续分阶段有效 commits，持续通过 GitHub Actions CI）
@@ -30,10 +30,10 @@
 - 建筑能耗与风资源分析：`compute_hdd_cdd`（HDD/CDD/HDH/CDH）、`compute_enthalpy_load_hours`、`compute_design_days`、`compute_wind_rose`、`compute_wind_power_density`（$\frac{1}{2}\rho v^3$ 与 NREL 分级）、`compute_thermal_comfort`（ASHRAE 55-2020 自适应舒适与 6 分区守恒）及 `diff_epw`；
 - 离线可视化与导出：`render_climate_svg`、`render_wind_rose_svg`、`render_climate_html` 与三端逐字节一致的 `export_hourly_csv`；
 - 14 子命令 Node.js CLI（`tools/epw.cjs`，Schema `moonbit.epw.v1`、16 MiB 防护、`--out --exclusive` 原子写盘与 `0`/`2`/`3` 退出码）、4 个 `cmd/*` 示例与独立消费包 `examples/public_consumer/`；
-- 验证体系：`73 / 73` 三后端测试（含 `README.mbt.md` 6 项 `mbt check`、`--deny-warn` 零警告、非测试代码 0 `unwrap`/`_ => ()`）、`41 / 41` CLI 契约、9/9 变异归档拦截与 Python 3/NumPy/SciPy 7 气候（61,344h）对照（POA `3.43e-15`、风能 `2.08e-15`、闭合 `2.35e-15`、$k_t$ `0.00e+00`、湿球 `7.11e-15`），详表见 `VALIDATION.md`；
+- 验证体系：`73 / 73` 三后端测试（含 `README.mbt.md` 6 项 `mbt check`、`--deny-warn` 零警告、非测试代码 0 `unwrap`/`_ => ()`）、`41 / 41` CLI 契约、10/10 变异归档拦截（`.moonignore` 严格排除 `verification/`）与 Python 3/NumPy/SciPy 7 气候（61,344h）对照（POA `3.43e-15`、风能 `2.08e-15`、闭合 `2.35e-15`、$k_t$ `0.00e+00`、湿球 `7.11e-15`），详表见 `VALIDATION.md`；
 - **规范外非目标边界**：不包含多区域动态建筑整机 CFD/热网求解器（如 EnergyPlus C++）、桌面 GUI 编辑器及联网商业气象抓取客户端，专注离线确定性 `.epw` 标准内核。
 
 ## 原创与参考说明
 - 规范与数据来源：无第三方源码移植；基于公有领域美国能源部 EnergyPlus `.epw` 数据字典（17 U.S.C. § 105）、NIST FIPS 180-4 SHA-256 及公开科学公式（Spencer 1971 / NOAA、Liu-Jordan 1960、Hay-Davies 1980、Alduchov-Eskridge 1996、ASHRAE Fundamentals & 55-2020、ISO 2533）洁净室独立实现，全部 8 份多气候算例均为原创合成（分级溯源见 `SOURCES.md` 与 `NOTICE`）。
 - 许可证：逐字节 OSI 原文 Apache-2.0（`LICENSE` `11,358 B` LF，`.gitattributes` 锁定并在 CI 中校验 SHA-256）。
-- MoonBit 化架构取舍：采用 MoonBit 1.0 `moon.mod`/`moon.pkg`、零拷贝 `StringView` 与强类型 `Result[T, EpwError]` 替代桌面工具隐式异常；离线 Python/NumPy/SciPy 验证严格隔离于 `verification/verify_oracle.py`（不随包分发）；以纯 MoonBit API、跨端一致 CSV/SVG/HTML 与标准 JSON CLI 交付。
+- MoonBit 化架构取舍：采用 MoonBit 1.0 `moon.mod`/`moon.pkg`、零拷贝 `StringView` 与强类型 `Result[T, EpwError]` 替代桌面工具隐式异常；离线 Python/NumPy/SciPy 验证脚本严格隔离于 `verification/verify_oracle.py` 并通过 `.moonignore` 与打包门禁强制排除出发布归档（不随包分发）；以纯 MoonBit API、跨端一致 CSV/SVG/HTML 与标准 JSON CLI 交付。

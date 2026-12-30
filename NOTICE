@@ -1,18 +1,21 @@
 moonbit-epw (shirokawa2778/epw)
-Copyright 2026 MoonBit EPW Maintainers
+Copyright 2026 shirokawa2778 and MoonBit EPW Contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 Clean-Room Implementation Notice:
 All MoonBit source code, EnergyPlus Weather (.epw) 8-header/35-column codecs,
-Spencer/NOAA solar-position geometry routines, Magnus-Tetens & ASHRAE
-psychrometric wet-bulb solvers, physical radiation-closure & climate quality
-auditors, HDD/CDD integrators, ASHRAE climatic design-day percentile engines,
-16-sector wind-rose analyzers, ASHRAE 55 adaptive comfort & bioclimatic zone
-evaluators, snapshot diff gates, FIPS 180-4 SHA-256 digester, and offline
-SVG/HTML climate visualizers in this repository are independent clean-room
-implementations written in pure MoonBit with zero C FFI and zero third-party
-runtime dependencies (only `moonbitlang/core`).
+Spencer/NOAA solar-position & ENU azimuth geometry routines, Liu-Jordan and
+Hay-Davies tilted Plane-of-Array (POA) irradiance engines, Magnus-Tetens &
+ASHRAE psychrometric wet-bulb/enthalpy/density solvers, physical radiation-
+closure & climate quality auditors, HDD/CDD/HDH/CDH integrators, ASHRAE
+climatic design-day percentile engines, 16-sector wind-rose & air-density-
+corrected wind power analyzers, ASHRAE 55 adaptive comfort & bioclimatic zone
+evaluators, snapshot diff gates, FIPS 180-4 SHA-256 digester, deterministic
+CSV exporter, offline SVG/HTML climate visualizers, and zero-dependency CLI &
+verification scripts in this repository are independent clean-room
+implementations written from scratch under Apache-2.0 with zero C FFI and zero
+third-party runtime dependencies (only `moonbitlang/core`).
 
 Normative Standards & Published Specifications Referenced (Factual Interoperability):
 1. U.S. Department of Energy (DOE) EnergyPlus Auxiliary Programs — EnergyPlus
@@ -38,7 +41,16 @@ Normative Standards & Published Specifications Referenced (Factual Interoperabil
 6. FIPS PUB 180-4: Secure Hash Standard (SHA-256), National Institute of
    Standards and Technology (NIST), Public Domain (17 U.S.C. § 105).
 
-Offline Verification Tooling Notice:
-The offline oracle script in `verification/verify_oracle.py` invokes Python 3
-with NumPy and SciPy solely during local/CI validation. Neither Python, NumPy,
-nor SciPy is linked, copied, or redistributed in the MoonBit library package.
+Trademark & Non-Affiliation Notice (Apache-2.0 Section 6):
+"EnergyPlus", "U.S. DOE", "ASHRAE", "NOAA", "NREL", "NIST", and "WMO" are
+names or trademarks of their respective organizations. They are referenced in
+this repository strictly for factual technical interoperability with published
+standards and do not imply endorsement, sponsorship, or affiliation.
+
+Offline Verification Tooling Isolation Notice:
+The offline oracle script in `verification/verify_oracle.py` (Apache-2.0,
+excluded from published `mooncakes.io` archives via `.moonignore` and enforced
+by `tools/verify-package.py`) invokes external Python 3 (PSF-2.0), NumPy
+(BSD-3-Clause), and SciPy (BSD-3-Clause) strictly out-of-process during local
+and CI validation. Neither Python, NumPy, nor SciPy is copied, linked, or
+redistributed in the repository or in the published MoonBit package archive.
