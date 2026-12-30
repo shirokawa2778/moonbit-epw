@@ -6,14 +6,14 @@ All verification gates below were executed locally on **`moonc v1.0.0-rc3+59b615
 
 | Gate | Command | Result |
 |---|---|---|
-| Minimum compiler floor | `python tools/check-moonc-version.py` | **PASS** (`moonc 1.0.0-rc3 >= 1.0.0-rc1`) |
+| Minimum compiler floor | `python tools/check-moonc-version.py` | **PASS** (`moonc 1.0.0-rc3 >= 1.0.0-rc3`) |
 | Code formatting | `moon fmt --check` | **PASS** (zero formatting drift) |
 | Frozen public API snapshot | `moon info --target wasm-gc` + `git diff --exit-code -- '*.mbti'` | **PASS** (`// Generated file, DON'T EDIT IT`, zero drift) |
 | Static type & warning check | `moon check --target all --deny-warn` | **PASS** (0 warnings, 0 errors across all packages) |
 | Library hygiene audit | Scan non-test `.mbt` for `.unwrap()`, `panic()`, `abort()`, `todo()`, `Err(_) => ()`, `_ => ()` | **PASS** (**0** occurrences across root, `js/`, `cmd/*`, `examples/public_consumer/`) |
-| JS test suite (incl. 6 `README.mbt.md` doc-tests) | `moon test --target js --deny-warn` | **73 / 73 PASS** |
-| Wasm-GC test suite (incl. 6 `README.mbt.md` doc-tests) | `moon test --target wasm-gc --deny-warn` | **73 / 73 PASS** |
-| Native test suite (incl. 6 `README.mbt.md` doc-tests) | `moon test --target native --deny-warn` | **73 / 73 PASS** |
+| JS test suite (debug + `--release`, incl. 6 `README.mbt.md` doc-tests) | `moon test --target js --deny-warn` & `--release --deny-warn` | **73 / 73 PASS** (debug & release) |
+| Wasm-GC test suite (debug + `--release`, incl. 6 `README.mbt.md` doc-tests) | `moon test --target wasm-gc --deny-warn` & `--release --deny-warn` | **73 / 73 PASS** (debug & release) |
+| Native test suite (debug + `--release`, incl. 6 `README.mbt.md` doc-tests) | `moon test --target native --deny-warn` & `--release --deny-warn` | **73 / 73 PASS** (debug & release) |
 | 3-backend Release builds | `moon build --target {js,wasm-gc,native} --release --deny-warn` | **PASS** (all 3 targets) |
 
 ## 2. Measured Release End-to-End Performance (`tools/bench_perf.py`)
@@ -52,5 +52,5 @@ External Python 3 + NumPy `2.5.1` + SciPy `1.18.1` (`scipy.optimize.brentq` & `n
 | Gate | Script | Scope & Result |
 |---|---|---|
 | Node.js CLI Contract Suite | `python tools/ci-consumers.py` | **41 / 41 PASS** — `--help`, all 14 subcommands (`inspect`, `summary`, `poa`, `hdd-cdd`, `design-days`, `wind-rose`, `wind-power`, `comfort`, `audit`, `diff`, `roundtrip`, `csv`, `render-svg`, `render-html`), `°C`/`°F` unit invariance, HDH/CDH & `enthalpy_loads`, Hay-Davies & Isotropic POA + horizontal invariance, density-corrected wind power, 17-col/21-col CSV export, legacy DOE 33-col IWEC & blank col 34-35 parsing, `--max-kt` rejection exit `3`, UTF-16 LE/BE BOM + CRLF SHA-256 invariance, `--out --exclusive` atomic hard-link & collision exit `2`, **>16 MiB oversized DoS rejection exit `2`**, non-ASCII/space paths, cross-CWD invocation, fail-closed odd-UTF-16/bad-UTF-8/NUL/bad-coord/truncated-row exit `2` |
-| Standalone External Consumer | `python tools/ci-public-consumer.py` | **PASS on `js`, `wasm-gc`, `native`** — isolated `moon work` build of `examples/public_consumer/` importing `shirokawa2778/epw@0.2.1`; verifies `parse_epw_bytes` UTF-16 LE BOM parity (`utf16_ok=true`), `max_kt`, `annual_hdh`, `enthalpy_cooling_hours`, `poa40S = 2188.90 kWh/m² (+18.4%)`, `wpd = 35.6 W/m²`, **byte-identical EPW SHA-256 (`c72e4e852b25558c...`) AND byte-identical 21-col CSV SHA-256 across all 3 backends**, and `30,274 B` offline HTML report |
-| Mooncakes Package & Mutant Gate | `moon package --list` + `python tools/ci-package.py` | **PASS (real archive + 10 / 10 mutants rejected)** — verifies `shirokawa2778-epw-0.2.1.zip` (`.moonignore` excludes `verification/`), exact OSI `LICENSE` SHA-256, `NOTICE`, `PROPOSAL.md`, `tools/bench_perf.py`, all MoonBit sources & 5 `.epw` fixtures; rejects missing README, altered LICENSE, missing NOTICE, leaked credentials, `_build/` leak, path traversal, missing `parser.mbt`, stale `audit.mbt`, extra untracked source, and `verification/` offline-oracle leakage |
+| Standalone External Consumer | `python tools/ci-public-consumer.py` | **PASS on `js`, `wasm-gc`, `native`** — isolated `moon work` build of `examples/public_consumer/` importing `shirokawa2778/epw@0.2.2`; verifies `parse_epw_bytes` UTF-16 LE BOM parity (`utf16_ok=true`), `max_kt`, `annual_hdh`, `enthalpy_cooling_hours`, `poa40S = 2188.90 kWh/m² (+18.4%)`, `wpd = 35.6 W/m²`, **byte-identical EPW SHA-256 (`c72e4e852b25558c...`) AND byte-identical 21-col CSV SHA-256 across all 3 backends**, and `30,274 B` offline HTML report |
+| Mooncakes Package & Mutant Gate | `moon package --list` + `python tools/ci-package.py` | **PASS (real archive + 10 / 10 mutants rejected)** — verifies `shirokawa2778-epw-0.2.2.zip` (`.moonignore` excludes `verification/`), exact OSI `LICENSE` SHA-256, `NOTICE`, `PROPOSAL.md`, `tools/bench_perf.py`, all MoonBit sources & 5 `.epw` fixtures; rejects missing README, altered LICENSE, missing NOTICE, leaked credentials, `_build/` leak, path traversal, missing `parser.mbt`, stale `audit.mbt`, extra untracked source, and `verification/` offline-oracle leakage |

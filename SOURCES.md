@@ -1,12 +1,12 @@
 # Provenance & Licensing Audit (`SOURCES.md`)
 
-Every file, normative equation, test vector, tool script, and 8,760h/8,784h climate fixture in `moonbit-epw` (`shirokawa2778/epw@0.2.1`) is classified under a strict 3-tier legal provenance model. No proprietary vendor `.epw` files, no copyrighted third-party TMY/IWEC/CSWD/Meteonorm/ASHRAE data tables, no third-party source code, and no GPL/LGPL/AGPL assets are copied or bundled.
+Every file, normative equation, test vector, tool script, and 8,760h/8,784h climate fixture in `moonbit-epw` (`shirokawa2778/epw@0.2.2`) is classified under a strict 3-tier legal provenance model. No proprietary vendor `.epw` files, no copyrighted third-party TMY/IWEC/CSWD/Meteonorm/ASHRAE data tables, no third-party source code, and no GPL/LGPL/AGPL assets are copied or bundled.
 
 ## 3-Tier Provenance Table
 
 | Asset / Component | Tier | Provenance & Basis | License / Status |
 |---|---|---|---|
-| Core MoonBit library & demos (`*.mbt`, `js/*.mbt`, `cmd/*/*.mbt`, `examples/public_consumer/*`, `README.mbt.md`) | **Tier 1: Original Clean-Room Work** | Written from scratch in MoonBit 1.0 (`moonc >= 1.0.0-rc1`) using only `moonbitlang/core` (Apache-2.0), zero C FFI | Apache-2.0 (`LICENSE` verbatim OSI SHA-256 `cfc7749b...`) |
+| Core MoonBit library & demos (`*.mbt`, `js/*.mbt`, `cmd/*/*.mbt`, `examples/public_consumer/*`, `README.mbt.md`) | **Tier 1: Original Clean-Room Work** | Written from scratch in MoonBit 1.0 (`moonc >= 1.0.0-rc3`) using only `moonbitlang/core` (Apache-2.0), zero C FFI | Apache-2.0 (`LICENSE` verbatim OSI SHA-256 `cfc7749b...`) |
 | CLI & CI tooling (`tools/epw.cjs`, `tools/*.py`) | **Tier 1: Original Clean-Room Work** | Written from scratch using only Node.js built-in modules (`node:*`) and Python 3 standard library; zero npm/third-party packages | Apache-2.0 |
 | `examples/temperate_tmy.epw` | **Tier 1: Original Analytical 8,760h Fixture** | Clean-room synthetic full-year (8,760h) temperate mid-latitude continental climate (`40.00°N, -105.25°W, TZ -7, 1655 m`) generated from analytical seasonal/diurnal curves (`data_source=MOONBIT-SYNTH-TMY`, `DESIGN CONDITIONS,0`) with exact Spencer/NOAA solar closure and Magnus-Tetens psychrometrics | Apache-2.0 |
 | `examples/hot_arid_tmy.epw` | **Tier 1: Original Analytical 8,760h Fixture** | Clean-room synthetic full-year (8,760h) hot-arid desert climate (`33.43°N, -112.02°W, TZ -7, 339 m`) generated analytically | Apache-2.0 |
@@ -25,5 +25,5 @@ Every file, normative equation, test vector, tool script, and 8,760h/8,784h clim
 - `LICENSE` is installed verbatim from the official OSI Apache-2.0 text (`11358` bytes, LF line endings).
 - Exact SHA-256 digest: `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`.
 - `.gitattributes` pins `LICENSE text eol=lf` so cross-platform checkouts never alter line endings or SHA-256.
-- `.moonignore` explicitly excludes `verification/`, `_build/`, `.mooncakes/`, `.git/`, `*.zip`, `tools/__pycache__/`, and `ci-evidence/` from `moon package` / `moon publish` archives.
+- `.moonignore` explicitly excludes `verification/`, `_build/`, `target/`, `.mooncakes/`, `.git/`, `*.zip`, `tools/__pycache__/`, and `ci-evidence/` from `moon package` / `moon publish` archives.
 - Both `tools/verify-package.py` (with 10 adversarial mutants in `tools/ci-package.py`) and `verification/verify_oracle.py` assert exact byte-level `LICENSE` SHA-256 matching on every CI run.

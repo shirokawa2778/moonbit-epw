@@ -1,13 +1,25 @@
 # moonbit-epw (`shirokawa2778/epw`)
 
-Clean-room pure MoonBit 1.0 (`moonc >= 1.0.0-rc1`, verified on `moonc v1.0.0-rc3+59b6157b9`) full-standard **U.S. DOE EnergyPlus Weather (`.epw`)** 8,760-hour / 8,784-hour climate file codec, solar-geometry & Plane-of-Array (POA) irradiance engine, psychrometric & physical QC auditor, HVAC design-day / enthalpy-load / ASHRAE 55 thermal-comfort / wind-power analyzer, standardized CSV exporter, and offline SVG/HTML climate visualizer.
+Clean-room pure MoonBit 1.0 (`moonc >= 1.0.0-rc3`, verified on `moonc v1.0.0-rc3+59b6157b9`) full-standard **U.S. DOE EnergyPlus Weather (`.epw`)** 8,760-hour / 8,784-hour climate file codec, solar-geometry & Plane-of-Array (POA) irradiance engine, psychrometric & physical QC auditor, HVAC design-day / enthalpy-load / ASHRAE 55 thermal-comfort / wind-power analyzer, standardized CSV exporter, and offline SVG/HTML climate visualizer.
+
+> **Install & Links**: Live on `mooncakes.io` at [`shirokawa2778/epw`](https://mooncakes.io/docs/shirokawa2778/epw) (`moon add shirokawa2778/epw`) · GitHub: [`shirokawa2778/moonbit-epw`](https://github.com/shirokawa2778/moonbit-epw) · License: [Apache-2.0](LICENSE) · Verified on `moonc >= 1.0.0-rc3` across `js`, `wasm-gc`, and `native` (debug & `--release`).
+
+```bash
+moon add shirokawa2778/epw
+```
+
+### Feature Matrix
+
+| Capability Domain | Implemented Standard / Algorithm | Entry APIs & CLI | Verification Bar |
+|---|---|---|---|
+| **DOE `.epw` Codec & Encodings** | All 8 headers, 35 cols (incl. legacy 33-col IWEC/TMY2 & blank col 34–35), 18 sentinels, 8,760h/8,784h leap, `rph=2,4`, UTF-8/UTF-16 LE/BE BOM + CRLF | `parse_epw`, `parse_epw_bytes`, `serialize_epw` (`inspect`, `roundtrip`) | Exact lossless round-trip & 3-backend SHA-256 parity |
+| **Solar Geometry & Tilted POA** | Spencer (1971)/NOAA zenith, singularity-free ENU azimuth `[0, 360)`, $k_t$, Liu-Jordan & Hay-Davies POA transposition | `compute_solar_position`, `compute_poa_irradiance`, `compute_tilted_solar_summary` (`summary`, `poa`) | `< 2.4e-15` closure, `0.00e+00` $k_t$, `< 3.5e-15` POA vs NumPy |
+| **ASHRAE Psychrometrics & Wind Power** | Alduchov-Eskridge Magnus-Tetens RH/DP, exact 64-step wet-bulb, enthalpy, specific volume, air density, $\frac{1}{2}\rho v^3$ wind power & NREL class | `wet_bulb_temperature_c`, `compute_psychro_state`, `moist_air_density_kg_m3`, `compute_wind_power_density` (`wind-power`) | `< 7.2e-15 °C` vs SciPy `brentq`, `< 2.1e-15` WPD vs NumPy |
+| **HVAC, Comfort & QC Gate** | HDD/CDD/HDH/CDH (`°C`/`°F`), enthalpy sensible/latent loads, ASHRAE `0.4%/99.6%` design days, 16-sector Wind Rose, ASHRAE 55-2020, physical QC & `diff` | `compute_hdd_cdd`, `compute_enthalpy_load_hours`, `compute_design_days`, `compute_wind_rose`, `compute_thermal_comfort`, `audit_epw`, `diff_epw` | `< 1.9e-12` DD, `<= 1.74e-15` °C/°F inv., 6/6 defects caught |
+| **Offline Visualization & Export** | Zero-CDN climate/solar dual SVG, 16-sector polar wind-rose SVG, offline HTML5 report, byte-identical 17/21-col hourly CSV | `render_climate_svg`, `render_wind_rose_svg`, `render_climate_html`, `export_hourly_csv` (`csv`, `render-svg`, `render-html`) | Exact 3-backend EPW & CSV SHA-256, 41/41 CLI checks |
 
 - **Zero third-party runtime dependencies** (only `moonbitlang/core`), **zero C FFI**, **zero library `unwrap()` / `panic()` / `abort()` / `todo()` / `Err(_) => ()` / `_ => ()`**.
-- **Full real-world DOE `.epw` conformance**: parses all 8 headers & 35 hourly columns (including legacy DOE IWEC/TMY2 33-col and blank col 34–35 rows, multi-year TMY3 month years, fractional time zones like `UTC+5.5`, sub-sea-level elevations, 8,784h leap years, and sub-hourly `records_per_hour = 2, 4`) plus pure-MoonBit **`parse_epw_bytes`** for UTF-8, UTF-8 BOM, **UTF-16 LE BOM**, and **UTF-16 BE BOM** + CRLF/LF.
-- **3-backend byte-exact parity**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) produce identical FIPS 180-4 SHA-256 digests on both canonical `.epw` and derived 21-column hourly CSV outputs, plus `< 1e-12` numerical parity across **7 full-year climates (61,344 hourly records)**.
-- **Independent Python 3 + NumPy/SciPy oracle verified**: `< 2.4e-15` solar closure, `0.00e+00` clearness index $k_t$, `< 3.5e-15` Hay-Davies POA irradiance, `< 2.1e-15` ASHRAE air-density wind power density, `< 2.4e-16` Magnus-Tetens RH, `< 7.2e-15` SciPy `brentq` thermodynamic wet-bulb, `< 9.4e-16` ASHRAE enthalpy cooling load indices, and `< 1.9e-12` HDD/CDD/HDH/CDH.
-
-> **Live package**: Published on `mooncakes.io` at [`shirokawa2778/epw`](https://mooncakes.io/docs/shirokawa2778/epw) · GitHub: [`shirokawa2778/moonbit-epw`](https://github.com/shirokawa2778/moonbit-epw) · Verified green GitHub Actions CI (`moonc v1.0.0-rc3`).
+- **3-backend byte-exact parity**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) pass all `73 / 73` tests in both debug and `--release` modes (`--deny-warn`), producing identical SHA-256 digests across **7 full-year climates (61,344 hourly records)**.
 
 ---
 
@@ -50,6 +62,9 @@ moon check --target all --deny-warn
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
+moon test --target js --release --deny-warn
+moon test --target wasm-gc --release --deny-warn
+moon test --target native --release --deny-warn
 
 # Runnable pure-MoonBit examples across backends
 moon run cmd/main --target js
@@ -169,6 +184,6 @@ Workload: `cmd/audit_suite` executing **7 full-year climates (61,344 hourly 35-c
 ## 8. Verification, Provenance & License
 
 - **Package & CI**: Published on `mooncakes.io` at [https://mooncakes.io/docs/shirokawa2778/epw](https://mooncakes.io/docs/shirokawa2778/epw); GitHub repository [https://github.com/shirokawa2778/moonbit-epw](https://github.com/shirokawa2778/moonbit-epw); automated CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on `moonc v1.0.0-rc3`.
-- **Tests & Contracts**: `73 / 73` tests × 3 backends (`js`, `wasm-gc`, `native`, `--deny-warn`, incl. `6` [README.mbt.md](README.mbt.md) doc-tests), `41 / 41` CLI subprocess contracts (`tools/ci-consumers.py`), standalone 3-backend `examples/public_consumer/` (`tools/ci-public-consumer.py`), and real archive + `10 / 10` adversarial mutant rejection (`tools/ci-package.py`, `.moonignore` excludes `verification/`).
+- **Tests & Contracts**: `73 / 73` tests × 3 backends × debug & `--release` (`js`, `wasm-gc`, `native`, `--deny-warn`, incl. `6` [README.mbt.md](README.mbt.md) doc-tests), `41 / 41` CLI subprocess contracts (`tools/ci-consumers.py`), standalone 3-backend `examples/public_consumer/` (`tools/ci-public-consumer.py`), and real archive + `10 / 10` adversarial mutant rejection (`tools/ci-package.py`, `.moonignore` excludes `verification/`).
 - **Documentation**: [VALIDATION.md](VALIDATION.md), [README.mbt.md](README.mbt.md), [PROPOSAL.md](PROPOSAL.md), [SOURCES.md](SOURCES.md), [NOTICE](NOTICE).
 - **License**: Verbatim OSI [Apache License, Version 2.0](LICENSE) (`11,358 B`, LF pinned via `.gitattributes`, SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`).
